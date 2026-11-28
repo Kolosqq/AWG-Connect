@@ -13,6 +13,14 @@ import (
 var tcpTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 var codexFolder = regexp.MustCompile(`(?i)^[a-z]:\\(?:[^\\]+\\)*WindowsApps\\OpenAI\.Codex_[0-9]+(?:\.[0-9]+){3}_(?:x64|x86|arm64)__2p2nqsd0c76g0\\app\\(ChatGPT\.exe|resources\\codex\.exe)$`)
 
+const (
+	chatGPTOwner = iota
+	codexOwner
+	vpnProbeOwner
+	otherOwner
+	unknownOwner
+)
+
 type tcp4Tuple struct {
 	local, remote         [4]byte
 	localPort, remotePort uint16
@@ -83,28 +91,28 @@ func findOwner(table []byte, key tcp4Tuple) uint32 {
 
 func processCategory(pid uint32) int {
 	if pid == 0 {
-		return 4
+		return unknownOwner
 	}
 	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
-		return 4
+		return unknownOwner
 	}
 	defer windows.CloseHandle(process)
 	var buffer [32768]uint16
 	length := uint32(len(buffer))
 	if windows.QueryFullProcessImageName(process, 0, &buffer[0], &length) != nil {
-		return 4
+		return unknownOwner
 	}
 	path := windows.UTF16ToString(buffer[:length])
 	name := strings.ToLower(filepath.Base(path))
 	if name == "vpn-probe.exe" {
-		return 2
+		return vpnProbeOwner
 	}
 	if codexFolder.MatchString(path) {
 		if name == "chatgpt.exe" {
-			return 0
+			return chatGPTOwner
 		}
-		return 1
+		return codexOwner
 	}
-	return 3
+	return otherOwner
 }

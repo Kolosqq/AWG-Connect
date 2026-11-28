@@ -31,10 +31,29 @@ type chatGPTTunnel struct {
 	port        portLease
 	policy      *endpointPolicy
 	redirect    *redirector
+	diagnostics flowDiagnostics
 	dnsMu       sync.Mutex
 	query       dnsRequest
 	pending     bool
 	lastRequest time.Time
+}
+
+type flowDiagnostics struct {
+	lastReport       time.Time
+	changed          bool
+	attempts         [2][endpointStatusCount]uint64
+	unidentified     uint64
+	reservationError uint64
+}
+
+func (d *flowDiagnostics) report(now time.Time) {
+	if !d.changed || now.Sub(d.lastReport) < 5*time.Second {
+		return
+	}
+	d.lastReport = now
+	d.changed = false
+	log.Printf("AWG ChatGPT flow decisions (noSystemDNS/mismatch/noTunnelDNS/sameAddress/replacement): chatgpt=%v codex=%v unidentified=%d reservationError=%d",
+		d.attempts[chatGPTOwner], d.attempts[codexOwner], d.unidentified, d.reservationError)
 }
 
 type tunRead struct {
@@ -57,10 +76,10 @@ func withChatGPTDNS(native tun.Device, config string, addresses []conf.IPCidr) t
 		p := &chatGPTTunnel{
 			Device: native, ctx: ctx, cancel: cancel, packets: make(chan tunRead), recycle: make(chan []byte, 1),
 			ticker: time.NewTicker(2 * time.Second),
-			policy: &endpointPolicy{owner: isOpenAIFlow, now: time.Now},
+			policy: &endpointPolicy{now: time.Now},
 			query:  dnsRequest{local: netip.AddrPortFrom(local, 0), resolver: netip.AddrPortFrom(resolver, 53)},
 		}
-		p.redirect = &redirector{selectPeer: p.policy.selectedPeer, reserve: reserveWindowsPort}
+		p.redirect = &redirector{selectPeer: p.selectPeer, reserve: p.reservePort}
 		p.pump.Add(2)
 		go p.readNative()
 		go p.refreshSystemAddress()
@@ -82,11 +101,29 @@ func chatGPTResolver(config string) netip.Addr {
 	return netip.Addr{}
 }
 
-func isOpenAIFlow(flow Flow) bool {
+func (p *chatGPTTunnel) selectPeer(flow Flow) netip.Addr {
 	key := tcp4Tuple{local: flow.Local.Addr().As4(), remote: flow.Peer.Addr().As4(),
 		localPort: flow.Local.Port(), remotePort: flow.Peer.Port()}
 	category := processCategory(findOwner(readTCPTable(), key))
-	return category == 0 || category == 1
+	switch category {
+	case chatGPTOwner, codexOwner:
+		peer, status := p.policy.replacement(flow)
+		p.diagnostics.attempts[category][status]++
+		p.diagnostics.changed = true
+		return peer
+	case unknownOwner:
+		p.diagnostics.unidentified++
+		p.diagnostics.changed = true
+	}
+	return netip.Addr{}
+}
+
+func (p *chatGPTTunnel) reservePort(ip netip.Addr) (portLease, error) {
+	lease, err := reserveWindowsPort(ip)
+	if err != nil {
+		p.diagnostics.reservationError++
+	}
+	return lease, err
 }
 
 func (p *chatGPTTunnel) refreshSystemAddress() {
@@ -182,6 +219,7 @@ func (p *chatGPTTunnel) Read(bufs [][]byte, sizes []int, offset int) (int, error
 		case <-p.ctx.Done():
 			return 0, io.ErrClosedPipe
 		case now := <-p.ticker.C:
+			p.diagnostics.report(now)
 			if query := p.dnsPacket(now); len(query) != 0 {
 				sizes[0] = copy(bufs[0][offset:], query)
 				return 1, nil

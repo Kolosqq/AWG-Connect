@@ -73,13 +73,18 @@ func TestDNSTransactionStaysInsideTunnel(t *testing.T) {
 	control := netip.MustParseAddrPort("192.0.2.30:57001")
 	policy := &endpointPolicy{
 		originals: []netip.Addr{original.Addr()},
-		owner:     func(flow Flow) bool { return flow.Local == owner },
 		now:       func() time.Time { return current },
 	}
 	reservation := &testLease{port: 60000}
 	r := &redirector{
-		selectPeer: policy.selectedPeer,
-		reserve:    func(netip.Addr) (portLease, error) { return reservation, nil },
+		selectPeer: func(flow Flow) netip.Addr {
+			if flow.Local != owner {
+				return netip.Addr{}
+			}
+			peer, _ := policy.replacement(flow)
+			return peer
+		},
+		reserve: func(netip.Addr) (portLease, error) { return reservation, nil },
 	}
 	syn := tcpPacket(owner, original, 2, nil)
 	controlSYN := tcpPacket(control, original, 2, nil)
@@ -105,7 +110,7 @@ func TestDNSTransactionStaysInsideTunnel(t *testing.T) {
 		netip.AddrPortFrom(netip.AddrFrom4(goodIP), 443), 2, nil))
 	verifyPacket(t, buffers[1][padding:padding+sizes[1]], controlSYN)
 	current = current.Add(32 * time.Second)
-	if policy.selectedPeer(Flow{owner, original}).IsValid() {
+	if peer, status := policy.replacement(Flow{owner, original}); peer.IsValid() || status != noTunnelDNS {
 		t.Fatal("expired DNS reply can start a new redirect")
 	}
 	if !r.translate(tcpPacket(owner, original, 0x18, []byte("TLS data")), false) {

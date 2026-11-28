@@ -8,14 +8,24 @@ import (
 )
 
 type endpointPolicy struct {
-	owner func(Flow) bool
-	now   func() time.Time
+	now func() time.Time
 
 	mu         sync.RWMutex
 	originals  []netip.Addr
 	resolved   []netip.Addr
 	validUntil time.Time
 }
+
+type endpointStatus int
+
+const (
+	noSystemDNS endpointStatus = iota
+	systemDNSMismatch
+	noTunnelDNS
+	sameAddress
+	replacementAvailable
+	endpointStatusCount
+)
 
 func (p *endpointPolicy) acceptDNS(request dnsRequest, packet []byte) bool {
 	addrs, ttl, ok := request.reply(packet)
@@ -29,16 +39,19 @@ func (p *endpointPolicy) acceptDNS(request dnsRequest, packet []byte) bool {
 	return true
 }
 
-func (p *endpointPolicy) selectedPeer(flow Flow) netip.Addr {
+func (p *endpointPolicy) replacement(flow Flow) (netip.Addr, endpointStatus) {
 	p.mu.RLock()
-	var peer netip.Addr
-	if slices.Contains(p.originals, flow.Peer.Addr()) && p.now().Before(p.validUntil) &&
-		len(p.resolved) != 0 && !slices.Contains(p.resolved, flow.Peer.Addr()) {
-		peer = p.resolved[0]
+	defer p.mu.RUnlock()
+	switch {
+	case len(p.originals) == 0:
+		return netip.Addr{}, noSystemDNS
+	case !slices.Contains(p.originals, flow.Peer.Addr()):
+		return netip.Addr{}, systemDNSMismatch
+	case len(p.resolved) == 0 || !p.now().Before(p.validUntil):
+		return netip.Addr{}, noTunnelDNS
+	case slices.Contains(p.resolved, flow.Peer.Addr()):
+		return netip.Addr{}, sameAddress
+	default:
+		return p.resolved[0], replacementAvailable
 	}
-	p.mu.RUnlock()
-	if !peer.IsValid() || !p.owner(flow) {
-		return netip.Addr{}
-	}
-	return peer
 }
