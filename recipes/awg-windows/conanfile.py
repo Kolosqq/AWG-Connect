@@ -1,7 +1,7 @@
 from conan import ConanFile
 from conan.tools.layout import basic_layout
 from conan.errors import ConanInvalidConfiguration
-from conan.tools.files import get, copy, chdir
+from conan.tools.files import get, copy, chdir, replace_in_file
 from conan.tools.gnu import AutotoolsToolchain
 
 import os
@@ -10,6 +10,9 @@ class AwgWindows(ConanFile):
     name = "awg-windows"
     version = "3.1.20260814"
     settings = "os", "arch"
+
+    def export_sources(self):
+        copy(self, "flow_probe*.go", src=self.recipe_folder, dst=self.export_sources_folder)
 
     @property
     def _goarm(self):
@@ -64,6 +67,12 @@ class AwgWindows(ConanFile):
     def source(self):
         get(self, f"https://github.com/amnezia-vpn/amneziawg-windows/archive/refs/tags/v{self.version}.zip",
             sha256="d941861e3c0fada70b6b66b08aad4c77098d612aa11dd41b8ad70dd8afa6c61b", strip_root=True)
+        replace_in_file(
+            self,
+            os.path.join(self.source_folder, "service.go"),
+            "device.NewDevice(wintun, bind,",
+            "device.NewDevice(&tunnelFlowProbe{Device: wintun}, bind,",
+        )
         
     def generate(self):
         tc = AutotoolsToolchain(self)
@@ -91,6 +100,7 @@ class AwgWindows(ConanFile):
 
     def build(self):
         with chdir(self, self.source_folder):
+            self.run('go test -run "TestFindOwnerForFirstPacket|TestPackageProcessPath" .')
             self.run(f'go build -buildmode c-shared -ldflags="-w -s" -trimpath -v -o "{os.path.join(self.build_folder, "tunnel.dll")}"')
 
     def package(self):
