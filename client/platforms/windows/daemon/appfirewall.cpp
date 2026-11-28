@@ -1,3 +1,7 @@
+// clang-format off
+#include <winsock2.h>
+// clang-format on
+
 #include "appfirewall.h"
 
 #include <fwpmu.h>
@@ -55,8 +59,11 @@ namespace
 }
 
 DWORD appFirewall::replace(HANDLE engine, const GUID &sublayer, const std::vector<Selection> &selection,
-                           UINT64 allowedInterface, std::vector<UINT64> &activeFilters)
+                           UINT64 allowedInterface, std::vector<UINT64> &activeFilters, UINT16 localProxyPort)
 {
+    if (localProxyPort != 0 && allowedInterface == 0) {
+        return ERROR_INVALID_PARAMETER;
+    }
     DWORD status = FwpmTransactionBegin0(engine, 0);
     if (status != ERROR_SUCCESS) {
         return status;
@@ -101,12 +108,13 @@ DWORD appFirewall::replace(HANDLE engine, const GUID &sublayer, const std::vecto
         conditions[1].conditionValue.type = FWP_UINT64;
         conditions[1].conditionValue.uint64 = &allowedInterface;
         UINT64 weight = (std::numeric_limits<UINT64>::max)();
+        UINT64 blockWeight = localProxyPort == 0 ? weight : weight - 1;
         FWPM_FILTER0 filter { };
         filter.subLayerKey = sublayer;
         filter.displayData.name = const_cast<wchar_t *>(L"AWG selected application protection");
         filter.action.type = FWP_ACTION_BLOCK;
         filter.weight.type = FWP_UINT64;
-        filter.weight.uint64 = &weight;
+        filter.weight.uint64 = &blockWeight;
         filter.numFilterConditions = allowedInterface == 0 ? 1 : 2;
         filter.filterCondition = conditions;
         for (const GUID &layer : { FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWPM_LAYER_ALE_AUTH_CONNECT_V6,
@@ -119,6 +127,42 @@ DWORD appFirewall::replace(HANDLE engine, const GUID &sublayer, const std::vecto
                 return status;
             }
             replacement.push_back(id);
+        }
+        if (localProxyPort != 0) {
+            FWPM_FILTER_CONDITION0 localConditions[5] { conditions[0] };
+            localConditions[1].fieldKey = FWPM_CONDITION_FLAGS;
+            localConditions[1].matchType = FWP_MATCH_FLAGS_ALL_SET;
+            localConditions[1].conditionValue.type = FWP_UINT32;
+            localConditions[1].conditionValue.uint32 = FWP_CONDITION_FLAG_IS_LOOPBACK;
+            localConditions[2].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
+            localConditions[2].matchType = FWP_MATCH_EQUAL;
+            localConditions[2].conditionValue.type = FWP_UINT8;
+            localConditions[2].conditionValue.uint8 = IPPROTO_TCP;
+            localConditions[3].matchType = FWP_MATCH_EQUAL;
+            localConditions[3].conditionValue.type = FWP_UINT16;
+            localConditions[3].conditionValue.uint16 = localProxyPort;
+            localConditions[4].matchType = FWP_MATCH_EQUAL;
+            localConditions[4].conditionValue.type = FWP_UINT32;
+            localConditions[4].conditionValue.uint32 = INADDR_LOOPBACK;
+            filter.displayData.name = const_cast<wchar_t *>(L"AWG local proxy access");
+            filter.action.type = FWP_ACTION_PERMIT;
+            filter.weight.uint64 = &weight;
+            filter.filterCondition = localConditions;
+            filter.numFilterConditions = _countof(localConditions);
+            for (const auto &layer : { FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4 }) {
+                const bool outbound = IsEqualGUID(layer, FWPM_LAYER_ALE_AUTH_CONNECT_V4);
+                localConditions[3].fieldKey = outbound ? FWPM_CONDITION_IP_REMOTE_PORT : FWPM_CONDITION_IP_LOCAL_PORT;
+                localConditions[4].fieldKey =
+                        outbound ? FWPM_CONDITION_IP_REMOTE_ADDRESS : FWPM_CONDITION_IP_LOCAL_ADDRESS;
+                filter.layerKey = layer;
+                UINT64 id = 0;
+                status = FwpmFilterAdd0(engine, &filter, nullptr, &id);
+                if (status != ERROR_SUCCESS) {
+                    FwpmTransactionAbort0(engine);
+                    return status;
+                }
+                replacement.push_back(id);
+            }
         }
     }
     status = FwpmTransactionCommit0(engine);

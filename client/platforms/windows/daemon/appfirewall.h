@@ -17,7 +17,7 @@ namespace appFirewall
     };
 
     DWORD replace(HANDLE engine, const GUID &sublayer, const std::vector<Selection> &selection, UINT64 allowedInterface,
-                  std::vector<UINT64> &activeFilters);
+                  std::vector<UINT64> &activeFilters, UINT16 localProxyPort = 0);
 }
 
 #endif

@@ -51,12 +51,11 @@ DWORD runProbe(const fs::path &path, unsigned short port, bool loopback = false)
     return code;
 }
 
-bool checkLoopbackPolicy(HANDLE engine, const GUID &sublayer, const fs::path &selected, const fs::path &direct,
-                         UINT64 allowedInterface, std::vector<UINT64> &filters)
+SOCKET listenOnLoopback(unsigned short &port)
 {
     const SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listener == INVALID_SOCKET) {
-        return false;
+        return INVALID_SOCKET;
     }
     sockaddr_in local { };
     local.sin_family = AF_INET;
@@ -65,21 +64,45 @@ bool checkLoopbackPolicy(HANDLE engine, const GUID &sublayer, const fs::path &se
     if (bind(listener, reinterpret_cast<sockaddr *>(&local), length) != 0 || listen(listener, SOMAXCONN) != 0
         || getsockname(listener, reinterpret_cast<sockaddr *>(&local), &length) != 0) {
         closesocket(listener);
+        return INVALID_SOCKET;
+    }
+    port = ntohs(local.sin_port);
+    return listener;
+}
+
+bool checkLoopbackPolicy(HANDLE engine, const GUID &sublayer, const fs::path &selected, const fs::path &direct,
+                         UINT64 allowedInterface, std::vector<UINT64> &filters)
+{
+    unsigned short port = 0;
+    unsigned short otherPort = 0;
+    const SOCKET listener = listenOnLoopback(port);
+    const SOCKET otherListener = listenOnLoopback(otherPort);
+    if (listener == INVALID_SOCKET || otherListener == INVALID_SOCKET) {
+        closesocket(listener);
+        closesocket(otherListener);
         return false;
     }
-    const auto port = ntohs(local.sin_port);
     const auto baseline = runProbe(selected, port, true);
-    const auto status = appFirewall::replace(
-            engine, sublayer, { { selected.parent_path().parent_path().wstring(), true } }, allowedInterface, filters);
+    const std::vector<appFirewall::Selection> selection { { selected.parent_path().parent_path().wstring(), true } };
+    const auto status = appFirewall::replace(engine, sublayer, selection, allowedInterface, filters);
     const auto selectedResult = runProbe(selected, port, true);
     const auto directResult = runProbe(direct, port, true);
+    const auto exception = appFirewall::replace(engine, sublayer, selection, allowedInterface, filters, port);
+    const auto proxyResult = runProbe(selected, port, true);
+    const auto otherResult = runProbe(selected, otherPort, true);
+    const auto rejected = appFirewall::replace(engine, sublayer, selection, 0, filters, port);
+    const auto strict = appFirewall::replace(engine, sublayer, selection, 0, filters);
+    const auto strictResult = runProbe(selected, port, true);
     const auto released = appFirewall::replace(engine, sublayer, { }, 0, filters);
     const auto restoredResult = runProbe(selected, port, true);
     closesocket(listener);
+    closesocket(otherListener);
     std::cout << "loopback baseline=" << baseline << " selected=" << selectedResult << " direct=" << directResult
-              << " restored=" << restoredResult << " policy=" << status << '\n';
+              << " proxy=" << proxyResult << " otherPort=" << otherResult << " strict=" << strictResult
+              << " restored=" << restoredResult << " policy=" << status << " exception=" << exception << '\n';
     return baseline == 0 && status == ERROR_SUCCESS && directResult == 0 && released == ERROR_SUCCESS
-            && restoredResult == 0 && (selectedResult == 0 || selectedResult == 2);
+            && restoredResult == 0 && selectedResult == 2 && exception == ERROR_SUCCESS && proxyResult == 0
+            && otherResult == 2 && rejected == ERROR_INVALID_PARAMETER && strict == ERROR_SUCCESS && strictResult == 2;
 }
 
 int main(int argc, char **argv)
