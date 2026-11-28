@@ -12,7 +12,7 @@ class AwgWindows(ConanFile):
     settings = "os", "arch"
 
     def export_sources(self):
-        copy(self, "flow_probe*.go", src=self.recipe_folder, dst=self.export_sources_folder)
+        copy(self, "flow_*.go", src=self.recipe_folder, dst=self.export_sources_folder)
 
     @property
     def _goarm(self):
@@ -70,8 +70,9 @@ class AwgWindows(ConanFile):
         replace_in_file(
             self,
             os.path.join(self.source_folder, "service.go"),
-            "device.NewDevice(wintun, bind,",
-            "device.NewDevice(&tunnelFlowProbe{Device: wintun}, bind,",
+            "device.NewDevice(wintun, bind, &device.Logger{log.Printf, log.Printf})",
+            "device.NewDevice(withChatGPTDNS(wintun, service.ConfString, config.Interface.Addresses), "
+            "bind, &device.Logger{Verbosef: log.Printf, Errorf: log.Printf})",
         )
         
     def generate(self):
@@ -100,7 +101,7 @@ class AwgWindows(ConanFile):
 
     def build(self):
         with chdir(self, self.source_folder):
-            self.run('go test -run "TestFindOwnerForFirstPacket|TestPackageProcessPath" .')
+            self.run('go test .')
             self.run(f'go build -buildmode c-shared -ldflags="-w -s" -trimpath -v -o "{os.path.join(self.build_folder, "tunnel.dll")}"')
 
     def package(self):

@@ -4,6 +4,8 @@
 
 #include "wireguardutilswindows.h"
 
+#include <algorithm>
+
 #include <WS2tcpip.h>
 #include <iphlpapi.h>
 #include <windows.h>
@@ -124,6 +126,17 @@ bool WireguardUtilsWindows::addInterface(const InterfaceConfig& config) {
   qsizetype peerStart = configString.indexOf("[Peer]", 0, Qt::CaseSensitive);
   if (peerStart >= 0) {
     configString.truncate(peerStart);
+  }
+
+  if (config.m_positiveSplitTunnel) {
+      const auto &apps = config.m_vpnDisabledApps;
+      const bool hasChatGpt = std::any_of(apps.cbegin(), apps.cend(), [](const QString &path) {
+          return path.contains("/WindowsApps/OpenAI.Codex_", Qt::CaseInsensitive);
+      });
+      const QHostAddress resolver(config.m_primaryDnsServer);
+      if (hasChatGpt && resolver.protocol() == QAbstractSocket::IPv4Protocol && !resolver.isLoopback()) {
+          configString += QStringLiteral("\n# AWG-ChatGPT-DNS: %1\n").arg(resolver.toString());
+      }
   }
 
   if (!m_tunnel.start(configString)) {

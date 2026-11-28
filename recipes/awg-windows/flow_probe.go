@@ -2,14 +2,11 @@ package main
 
 import (
 	"encoding/binary"
-	"log"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 	"unsafe"
 
-	"github.com/amnezia-vpn/amneziawg-go/v3/tun"
 	"golang.org/x/sys/windows"
 )
 
@@ -19,37 +16,6 @@ var codexFolder = regexp.MustCompile(`(?i)^[a-z]:\\(?:[^\\]+\\)*WindowsApps\\Ope
 type tcp4Tuple struct {
 	local, remote         [4]byte
 	localPort, remotePort uint16
-}
-
-type tunnelFlowProbe struct {
-	tun.Device
-	last   time.Time
-	counts [5]uint64
-}
-
-func (p *tunnelFlowProbe) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
-	n, err := p.Device.Read(bufs, sizes, offset)
-	var candidates []tcp4Tuple
-	for i := 0; i < n; i++ {
-		if key, ok := initialFlow(bufs[i][offset : offset+sizes[i]]); ok {
-			candidates = append(candidates, key)
-		}
-	}
-	if len(candidates) == 0 {
-		return n, err
-	}
-	table := readTCPTable()
-	for _, candidate := range candidates {
-		pid := findOwner(table, candidate)
-		p.counts[processCategory(pid)]++
-	}
-	now := time.Now()
-	if now.Sub(p.last) >= time.Second {
-		p.last = now
-		log.Printf("AWG flow probe: chatgpt=%d codex=%d vpnControl=%d other=%d missing=%d",
-			p.counts[0], p.counts[1], p.counts[2], p.counts[3], p.counts[4])
-	}
-	return n, err
 }
 
 func initialFlow(packet []byte) (tcp4Tuple, bool) {
