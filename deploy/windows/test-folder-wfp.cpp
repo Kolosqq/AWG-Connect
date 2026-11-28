@@ -17,21 +17,22 @@
 
 namespace fs = std::filesystem;
 
-int probe(unsigned short port)
+int probe(unsigned short port, bool loopback)
 {
     const SOCKET client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     sockaddr_in target { };
     target.sin_family = AF_INET;
     target.sin_port = htons(port);
-    target.sin_addr.s_addr = htonl(0x01010101);
+    target.sin_addr.s_addr = htonl(loopback ? INADDR_LOOPBACK : 0x01010101);
     const int result = connect(client, reinterpret_cast<sockaddr *>(&target), sizeof(target));
     closesocket(client);
     return result == 0 ? 0 : 2;
 }
 
-DWORD runProbe(const fs::path &path, unsigned short port)
+DWORD runProbe(const fs::path &path, unsigned short port, bool loopback = false)
 {
-    std::wstring command = L"\"" + path.wstring() + L"\" --probe " + std::to_wstring(port);
+    std::wstring command =
+            L"\"" + path.wstring() + (loopback ? L"\" --loopback " : L"\" --probe ") + std::to_wstring(port);
     STARTUPINFOW startup { };
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process { };
@@ -50,14 +51,48 @@ DWORD runProbe(const fs::path &path, unsigned short port)
     return code;
 }
 
+bool checkLoopbackPolicy(HANDLE engine, const GUID &sublayer, const fs::path &selected, const fs::path &direct,
+                         UINT64 allowedInterface, std::vector<UINT64> &filters)
+{
+    const SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (listener == INVALID_SOCKET) {
+        return false;
+    }
+    sockaddr_in local { };
+    local.sin_family = AF_INET;
+    local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int length = sizeof(local);
+    if (bind(listener, reinterpret_cast<sockaddr *>(&local), length) != 0 || listen(listener, SOMAXCONN) != 0
+        || getsockname(listener, reinterpret_cast<sockaddr *>(&local), &length) != 0) {
+        closesocket(listener);
+        return false;
+    }
+    const auto port = ntohs(local.sin_port);
+    const auto baseline = runProbe(selected, port, true);
+    const auto status = appFirewall::replace(
+            engine, sublayer, { { selected.parent_path().parent_path().wstring(), true } }, allowedInterface, filters);
+    const auto selectedResult = runProbe(selected, port, true);
+    const auto directResult = runProbe(direct, port, true);
+    const auto released = appFirewall::replace(engine, sublayer, { }, 0, filters);
+    const auto restoredResult = runProbe(selected, port, true);
+    closesocket(listener);
+    std::cout << "loopback baseline=" << baseline << " selected=" << selectedResult << " direct=" << directResult
+              << " restored=" << restoredResult << " policy=" << status << '\n';
+    return baseline == 0 && status == ERROR_SUCCESS && directResult == 0 && released == ERROR_SUCCESS
+            && restoredResult == 0 && (selectedResult == 0 || selectedResult == 2);
+}
+
 int main(int argc, char **argv)
 {
     WSADATA sockets { };
     if (WSAStartup(MAKEWORD(2, 2), &sockets)) {
         return 1;
     }
-    if (argc == 3 && std::string(argv[1]) == "--probe") {
-        return probe(static_cast<unsigned short>(std::stoi(argv[2])));
+    if (argc == 3) {
+        const std::string mode = argv[1];
+        if (mode == "--probe" || mode == "--loopback") {
+            return probe(static_cast<unsigned short>(std::stoi(argv[2])), mode == "--loopback");
+        }
     }
     wchar_t executable[32768];
     GetModuleFileNameW(nullptr, executable, 32768);
@@ -114,8 +149,11 @@ int main(int argc, char **argv)
         const bool wrongInterfaceBlocked = status == ERROR_SUCCESS && runProbe(selected, port) == 2;
         status = appFirewall::replace(engine, key, { }, 0, filters);
         const bool released = status == ERROR_SUCCESS && filters.empty() && runProbe(selected, port) == 0;
+        const bool loopbackObserved =
+                released && interfaceFound && checkLoopbackPolicy(engine, key, selected, direct, luid.Value, filters);
         passed = baseline && folderBlocked && siblingAllowed && newFileBlocked && exactBlocked && otherFileAllowed
-                && rollbackProtected && recreatedFileBlocked && interfaceAllowed && wrongInterfaceBlocked && released;
+                && rollbackProtected && recreatedFileBlocked && interfaceAllowed && wrongInterfaceBlocked && released
+                && loopbackObserved;
         std::cout << "baseline=" << baseline << " folderBlocked=" << folderBlocked << " siblingAllowed=" << siblingAllowed
                   << " newFileBlocked=" << newFileBlocked << " exactBlocked=" << exactBlocked
                   << " otherFileAllowed=" << otherFileAllowed << " rollbackProtected=" << rollbackProtected
