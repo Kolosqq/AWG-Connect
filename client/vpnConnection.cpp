@@ -31,7 +31,6 @@
     #include "platforms/ios/ios_controller.h"
 #endif
 
-#include "core/utils/appSelection.h"
 #include "core/utils/networkUtilities.h"
 #include "core/utils/serverConfigUtils.h"
 #include "vpnConnection.h"
@@ -89,9 +88,7 @@ bool VpnConnection::synchronizeAppPolicy(bool restartTunnel)
             && m_appSettingsRepository->appsRouteMode() == AppsRouteMode::VpnOnlyForwardApps;
     QJsonArray apps;
     if (positive) {
-        for (const auto &app : m_appSettingsRepository->vpnApps(AppsRouteMode::VpnOnlyForwardApps)) {
-            apps.append(appSelection::localPath(app.appPath.isEmpty() ? app.packageName : app.appPath));
-        }
+        apps = QJsonArray::fromStringList(m_appSettingsRepository->windowsVpnAppPaths(AppsRouteMode::VpnOnlyForwardApps));
     }
     const QJsonObject policy { { "positive", positive },
                                { "strict",
@@ -572,15 +569,14 @@ void VpnConnection::appendSplitTunnelingConfig()
     if (m_appSettingsRepository->isAppsSplitTunnelingEnabled()) {
         appsRouteMode = m_appSettingsRepository->appsRouteMode();
 
-        auto apps = m_appSettingsRepository->vpnApps(appsRouteMode);
-        for (const auto &app : apps) {
-            const auto path = app.appPath.isEmpty() ? app.packageName : app.appPath;
 #ifdef Q_OS_WIN
-            appsJsonArray.append(appSelection::localPath(path));
+        appsJsonArray = QJsonArray::fromStringList(m_appSettingsRepository->windowsVpnAppPaths(appsRouteMode));
 #else
-            appsJsonArray.append(path);
-#endif
+        const auto apps = m_appSettingsRepository->vpnApps(appsRouteMode);
+        for (const auto &app : apps) {
+            appsJsonArray.append(app.appPath.isEmpty() ? app.packageName : app.appPath);
         }
+#endif
 
         if (appsJsonArray.isEmpty()
 #ifdef Q_OS_WIN

@@ -77,8 +77,25 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(selector, "activated", Q_ARG(int, 0)));
         QCOMPARE(controller.m_appSplitTunnelingUiController->getRouteMode(), int(AppsRouteMode::VpnOnlyForwardApps));
         QCOMPARE(page->property("routeModeIndex").toInt(), 0);
+#ifdef Q_OS_WIN
+        QVERIFY(choices->property("showPopularApps").toBool());
+        auto popular = page->findChild<QObject *>("popularAppsDrawer");
+        QVERIFY(popular);
+        QVERIFY(QMetaObject::invokeMethod(choices, "popularAppsRequested"));
+        QTRY_VERIFY(popular->property("opened").toBool());
+        auto preset = popular->findChild<QObject *>("chatGptCodexPreset");
+        QVERIFY(preset);
+        QVERIFY(preset->property("checked").toBool());
+        QVERIFY(controller.m_appSplitTunnelingUiController->setChatGptCodexPresetEnabled(false));
+        QVERIFY(!preset->property("checked").toBool());
+        QVERIFY(controller.m_appSplitTunnelingUiController->setChatGptCodexPresetEnabled(true));
+        QVERIFY(QMetaObject::invokeMethod(popular, "close"));
+#endif
         controller.m_appSplitTunnelingUiController->setRouteMode(AppsRouteMode::VpnAllExceptApps);
         QCOMPARE(page->property("routeModeIndex").toInt(), 1);
+#ifdef Q_OS_WIN
+        QVERIFY(!choices->property("showPopularApps").toBool());
+#endif
         page->setProperty("pageEnabled", false);
         QVERIFY(!selector->property("enabled").toBool());
         page.reset();

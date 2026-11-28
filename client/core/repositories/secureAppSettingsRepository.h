@@ -54,6 +54,11 @@ public:
     void setAppsRouteMode(AppsRouteMode mode);
     void setVpnApps(AppsRouteMode mode, const QVector<InstalledAppInfo> &apps);
     QVector<InstalledAppInfo> vpnApps(AppsRouteMode mode) const;
+#ifdef Q_OS_WIN
+    bool isChatGptCodexPresetEnabled() const;
+    void setChatGptCodexPresetEnabled(bool enabled);
+    QStringList windowsVpnAppPaths(AppsRouteMode mode) const;
+#endif
     bool isAppsSplitTunnelingEnabled() const;
     void setAppsSplitTunnelingEnabled(bool enabled);
 

@@ -10,6 +10,9 @@ SheetType {
     objectName: "appSelectionDrawer"
 
     signal runningAppsRequested()
+    signal popularAppsRequested()
+
+    property bool showPopularApps: false
 
     expandedHeight: choices.implicitHeight + 48 + PageController.safeAreaBottomMargin
 
@@ -41,6 +44,16 @@ SheetType {
             onClicked: {
                 root.close()
                 root.runningAppsRequested()
+            }
+        }
+        ListItemType {
+            Layout.fillWidth: true
+            visible: root.showPopularApps
+            text: qsTr("Popular applications")
+            trailingIconSource: "qrc:/images/controls/chevron-right.svg"
+            onClicked: {
+                root.close()
+                root.popularAppsRequested()
             }
         }
     }

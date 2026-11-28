@@ -17,6 +17,7 @@ class AppSplitTunnelingUiController : public QObject
 
     Q_PROPERTY(int routeMode READ getRouteMode WRITE setRouteMode NOTIFY routeModeChanged)
     Q_PROPERTY(bool isSplitTunnelingEnabled READ isSplitTunnelingEnabled NOTIFY isSplitTunnelingEnabledChanged)
+    Q_PROPERTY(bool chatGptCodexPresetEnabled READ isChatGptCodexPresetEnabled NOTIFY chatGptCodexPresetEnabledChanged)
 
 public:
     explicit AppSplitTunnelingUiController(AppSplitTunnelingController* appSplitTunnelingController,
@@ -33,6 +34,8 @@ public slots:
 
     int getRouteMode() const;
     bool isSplitTunnelingEnabled() const;
+    bool isChatGptCodexPresetEnabled() const;
+    bool setChatGptCodexPresetEnabled(bool enabled);
 
     QStringList savedExecutablePaths() const;
     void updateModel();
@@ -40,6 +43,7 @@ public slots:
 signals:
     void routeModeChanged();
     void isSplitTunnelingEnabledChanged();
+    void chatGptCodexPresetEnabledChanged();
     void errorOccurred(const QString &errorMessage);
     void finished(const QString &message);
 

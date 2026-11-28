@@ -107,6 +107,20 @@ QStringList AppSplitTunnelingUiController::savedExecutablePaths() const
     return paths;
 }
 
+bool AppSplitTunnelingUiController::isChatGptCodexPresetEnabled() const
+{
+    return m_appSplitTunnelingController->isChatGptCodexPresetEnabled();
+}
+
+bool AppSplitTunnelingUiController::setChatGptCodexPresetEnabled(bool enabled)
+{
+    if (!m_appSplitTunnelingController->setChatGptCodexPresetEnabled(enabled)) {
+        return false;
+    }
+    emit chatGptCodexPresetEnabledChanged();
+    return true;
+}
+
 void AppSplitTunnelingUiController::updateModel()
 {
     m_appSplitTunnelingModel->updateModel(m_appSplitTunnelingController->getApps());

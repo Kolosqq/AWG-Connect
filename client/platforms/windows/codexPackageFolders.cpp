@@ -34,6 +34,20 @@ namespace
     }
 }
 
+QStringList codexPackageFolders::presetFolders()
+{
+    QStringList folders;
+    for (const auto &folder : registeredFolders()) {
+        const QString key = familyKey(folder);
+        const QString identity = key.mid(key.lastIndexOf('/') + 1);
+        if ((identity.startsWith("openai.codex_") && identity.endsWith("_2p2nqsd0c76g0"))
+            || (identity.startsWith("openai.codexprimaryruntime_") && identity.endsWith("_3k8sg7r9htsxt"))) {
+            folders.append(folder);
+        }
+    }
+    return folders;
+}
+
 QStringList codexPackageFolders::registeredFolders()
 {
     const HRESULT initialized = RoInitialize(RO_INIT_MULTITHREADED);

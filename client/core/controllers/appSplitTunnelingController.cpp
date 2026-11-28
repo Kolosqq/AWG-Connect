@@ -81,3 +81,25 @@ QVector<amnezia::InstalledAppInfo> AppSplitTunnelingController::getApps() const
     return m_apps;
 }
 
+bool AppSplitTunnelingController::isChatGptCodexPresetEnabled() const
+{
+#ifdef Q_OS_WIN
+    return m_appSettingsRepository->isChatGptCodexPresetEnabled();
+#else
+    return false;
+#endif
+}
+
+bool AppSplitTunnelingController::setChatGptCodexPresetEnabled(bool enabled)
+{
+#ifdef Q_OS_WIN
+    if (m_currentRouteMode == AppsRouteMode::VpnOnlyForwardApps && enabled != isChatGptCodexPresetEnabled()) {
+        m_appSettingsRepository->setChatGptCodexPresetEnabled(enabled);
+        return true;
+    }
+#else
+    Q_UNUSED(enabled);
+#endif
+    return false;
+}
+

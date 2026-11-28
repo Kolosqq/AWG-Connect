@@ -22,6 +22,8 @@ public:
     AppsRouteMode getRouteMode() const;
     bool isSplitTunnelingEnabled() const;
     QVector<amnezia::InstalledAppInfo> getApps() const;
+    bool isChatGptCodexPresetEnabled() const;
+    bool setChatGptCodexPresetEnabled(bool enabled);
 
 private:
     SecureAppSettingsRepository* m_appSettingsRepository;

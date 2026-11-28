@@ -10,6 +10,7 @@
 #include <QUuid>
 
 #include "core/utils/errorCodes.h"
+#include "core/utils/appSelection.h"
 #include "core/utils/routeModes.h"
 #include "core/utils/commonStructs.h"
 #include "core/utils/serverConfigUtils.h"
@@ -269,6 +270,34 @@ void SecureAppSettingsRepository::setVpnApps(AppsRouteMode mode, const QVector<I
     setValue("Conf/" + appsRouteModeString(mode), appsArray);
     emit appsChanged(mode);
 }
+
+#ifdef Q_OS_WIN
+bool SecureAppSettingsRepository::isChatGptCodexPresetEnabled() const
+{
+    return value("Conf/popularApps/chatGptCodex", true).toBool();
+}
+
+void SecureAppSettingsRepository::setChatGptCodexPresetEnabled(bool enabled)
+{
+    setValue("Conf/popularApps/chatGptCodex", enabled);
+}
+
+QStringList SecureAppSettingsRepository::windowsVpnAppPaths(AppsRouteMode mode) const
+{
+    QStringList paths;
+    for (const auto &app : vpnApps(mode)) {
+        paths.append(appSelection::localPath(app.appPath.isEmpty() ? app.packageName : app.appPath));
+    }
+    if (mode == AppsRouteMode::VpnOnlyForwardApps && isChatGptCodexPresetEnabled()) {
+        for (const auto &folder : codexPackageFolders::presetFolders()) {
+            if (!paths.contains(folder, Qt::CaseInsensitive)) {
+                paths.append(folder);
+            }
+        }
+    }
+    return paths;
+}
+#endif
 
 bool SecureAppSettingsRepository::isAppsSplitTunnelingEnabled() const
 {
