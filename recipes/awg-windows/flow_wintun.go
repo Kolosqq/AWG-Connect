@@ -23,6 +23,8 @@ type chatGPTTunnel struct {
 	cancel      context.CancelFunc
 	stop        sync.Once
 	firstDNS    sync.Once
+	firstLookup sync.Once
+	firstExpiry sync.Once
 	firstRoute  sync.Once
 	pump        sync.WaitGroup
 	packets     chan tunRead
@@ -30,13 +32,20 @@ type chatGPTTunnel struct {
 	ticker      *time.Ticker
 	port        portLease
 	policy      *endpointPolicy
+	flowOwner   func(Flow) int
 	redirect    *redirector
 	diagnostics flowDiagnostics
 	dnsMu       sync.Mutex
 	query       dnsRequest
 	pending     bool
-	lastRequest time.Time
+	dnsAnswers  chan []netip.Addr
+	deadline    <-chan time.Time
+	waiting     [][]byte
+	answer      []netip.Addr
 }
+
+const dnsLookupTimeout = 750 * time.Millisecond
+const maxWaitingForDNS = 32
 
 type flowDiagnostics struct {
 	lastReport       time.Time
@@ -75,9 +84,11 @@ func withChatGPTDNS(native tun.Device, config string, addresses []conf.IPCidr) t
 		ctx, cancel := context.WithCancel(context.Background())
 		p := &chatGPTTunnel{
 			Device: native, ctx: ctx, cancel: cancel, packets: make(chan tunRead), recycle: make(chan []byte, 1),
-			ticker: time.NewTicker(2 * time.Second),
-			policy: &endpointPolicy{now: time.Now},
-			query:  dnsRequest{local: netip.AddrPortFrom(local, 0), resolver: netip.AddrPortFrom(resolver, 53)},
+			ticker:     time.NewTicker(2 * time.Second),
+			policy:     &endpointPolicy{now: time.Now},
+			flowOwner:  classifyTunnelFlow,
+			query:      dnsRequest{local: netip.AddrPortFrom(local, 0), resolver: netip.AddrPortFrom(resolver, 53)},
+			dnsAnswers: make(chan []netip.Addr, 1),
 		}
 		p.redirect = &redirector{selectPeer: p.selectPeer, reserve: p.reservePort}
 		p.pump.Add(2)
@@ -101,21 +112,25 @@ func chatGPTResolver(config string) netip.Addr {
 	return netip.Addr{}
 }
 
-func (p *chatGPTTunnel) selectPeer(flow Flow) netip.Addr {
+func classifyTunnelFlow(flow Flow) int {
 	key := tcp4Tuple{local: flow.Local.Addr().As4(), remote: flow.Peer.Addr().As4(),
 		localPort: flow.Local.Port(), remotePort: flow.Peer.Port()}
-	category := processCategory(findOwner(readTCPTable(), key))
+	return processCategory(findOwner(readTCPTable(), key))
+}
+
+func (p *chatGPTTunnel) selectPeer(flow Flow) (netip.Addr, bool) {
+	category := p.flowOwner(flow)
 	switch category {
 	case chatGPTOwner, codexOwner:
 		peer, status := p.policy.replacement(flow)
 		p.diagnostics.attempts[category][status]++
 		p.diagnostics.changed = true
-		return peer
+		return peer, status == noTunnelDNS
 	case unknownOwner:
 		p.diagnostics.unidentified++
 		p.diagnostics.changed = true
 	}
-	return netip.Addr{}
+	return netip.Addr{}, false
 }
 
 func (p *chatGPTTunnel) reservePort(ip netip.Addr) (portLease, error) {
@@ -183,13 +198,10 @@ func (p *chatGPTTunnel) readNative() {
 	}
 }
 
-func (p *chatGPTTunnel) dnsPacket(now time.Time) []byte {
-	p.policy.mu.RLock()
-	validUntil := p.policy.validUntil
-	p.policy.mu.RUnlock()
+func (p *chatGPTTunnel) dnsPacket() []byte {
 	p.dnsMu.Lock()
 	defer p.dnsMu.Unlock()
-	if p.ctx.Err() != nil || now.Before(validUntil.Add(-5*time.Second)) || now.Sub(p.lastRequest) < 2*time.Second {
+	if p.ctx.Err() != nil {
 		return nil
 	}
 	if p.port == nil {
@@ -209,21 +221,47 @@ func (p *chatGPTTunnel) dnsPacket(now time.Time) []byte {
 	if err != nil {
 		return nil
 	}
-	p.lastRequest, p.pending = now, true
+	p.pending = true
 	return packet
 }
 
 func (p *chatGPTTunnel) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 	for {
+		if p.ctx.Err() != nil {
+			return 0, io.ErrClosedPipe
+		}
+		if len(p.waiting) != 0 && p.deadline == nil {
+			packet := p.waiting[0]
+			p.waiting[0] = nil
+			p.waiting = p.waiting[1:]
+			// A zero-TTL reply only serves connections queued for this lookup.
+			result := p.redirect.route(packet, false, func(flow Flow) (netip.Addr, bool) {
+				return replacementFromAnswer(flow, p.answer), false
+			})
+			if len(p.waiting) == 0 {
+				p.answer = nil
+			}
+			p.logRedirect(result)
+			sizes[0] = copy(bufs[0][offset:], packet)
+			return 1, nil
+		}
 		select {
 		case <-p.ctx.Done():
 			return 0, io.ErrClosedPipe
 		case now := <-p.ticker.C:
 			p.diagnostics.report(now)
-			if query := p.dnsPacket(now); len(query) != 0 {
-				sizes[0] = copy(bufs[0][offset:], query)
-				return 1, nil
+		case p.answer = <-p.dnsAnswers:
+			p.deadline = nil
+		case <-p.deadline:
+			p.dnsMu.Lock()
+			p.pending = false
+			select {
+			case p.answer = <-p.dnsAnswers:
+			default:
+				p.firstExpiry.Do(func() { log.Println("AWG ChatGPT in-tunnel DNS lookup timed out") })
 			}
+			p.dnsMu.Unlock()
+			p.deadline = nil
 		case read, ok := <-p.packets:
 			if !ok {
 				return 0, io.ErrClosedPipe
@@ -233,11 +271,31 @@ func (p *chatGPTTunnel) Read(bufs [][]byte, sizes []int, offset int) (int, error
 			}
 			sizes[0] = copy(bufs[0][offset:], read.packet)
 			p.recycle <- read.buffer
-			if p.redirect.translate(bufs[0][offset:offset+sizes[0]], false) {
-				p.firstRoute.Do(func() { log.Println("AWG ChatGPT IPv4 flow redirected inside tunnel") })
+			packet := bufs[0][offset : offset+sizes[0]]
+			result := p.redirect.route(packet, false, p.redirect.selectPeer)
+			if result != waitForDNS || read.err != nil {
+				p.logRedirect(result)
+				return 1, read.err
 			}
-			return 1, read.err
+			if len(p.waiting) >= maxWaitingForDNS {
+				continue
+			}
+			p.waiting = append(p.waiting, append([]byte(nil), packet...))
+			if p.deadline == nil {
+				if query := p.dnsPacket(); len(query) != 0 {
+					p.firstLookup.Do(func() { log.Println("AWG ChatGPT in-tunnel DNS lookup started for pending TCP") })
+					p.deadline = time.After(dnsLookupTimeout)
+					sizes[0] = copy(bufs[0][offset:], query)
+					return 1, nil
+				}
+			}
 		}
+	}
+}
+
+func (p *chatGPTTunnel) logRedirect(result packetRoute) {
+	if result == redirectPacket {
+		p.firstRoute.Do(func() { log.Println("AWG ChatGPT IPv4 flow redirected inside tunnel") })
 	}
 }
 
@@ -245,15 +303,16 @@ func (p *chatGPTTunnel) Write(bufs [][]byte, offset int) (int, error) {
 	for i, buffer := range bufs {
 		packet := buffer[offset:]
 		p.dnsMu.Lock()
-		consumed := p.pending && p.policy.acceptDNS(p.query, packet)
-		if consumed {
-			p.pending = false
-			p.firstDNS.Do(func() { log.Println("AWG ChatGPT DNS answer received inside tunnel") })
+		if p.pending {
+			if addresses, ok := p.policy.acceptDNS(p.query, packet); ok {
+				p.pending = false
+				p.dnsAnswers <- addresses
+				p.dnsMu.Unlock()
+				p.firstDNS.Do(func() { log.Println("AWG ChatGPT DNS answer received inside tunnel") })
+				continue
+			}
 		}
 		p.dnsMu.Unlock()
-		if consumed {
-			continue
-		}
 		p.redirect.translate(packet, true)
 		n, err := p.Device.Write(bufs[i:i+1], offset)
 		if err != nil || n != 1 {

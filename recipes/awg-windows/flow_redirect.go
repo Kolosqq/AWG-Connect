@@ -15,7 +15,7 @@ type portLease interface {
 // Each redirected tuple uses an exclusive local port so ordinary Winsock flows
 // cannot collide with it. Closed tuples retain their reservation during quarantine.
 type redirector struct {
-	selectPeer func(Flow) netip.Addr
+	selectPeer func(Flow) (netip.Addr, bool)
 	reserve    func(netip.Addr) (portLease, error)
 
 	mu        sync.Mutex
@@ -46,22 +46,34 @@ type passedSYN struct {
 	at       time.Time
 }
 
+type packetRoute int
+
+const (
+	passPacket packetRoute = iota
+	redirectPacket
+	waitForDNS
+)
+
 func (r *redirector) translate(packet []byte, inbound bool) bool {
+	return r.route(packet, inbound, r.selectPeer) == redirectPacket
+}
+
+func (r *redirector) route(packet []byte, inbound bool, selectPeer func(Flow) (netip.Addr, bool)) packetRoute {
 	ip, tcp, flow, ok := parseIPv4TCP(packet, inbound)
 	if !ok {
-		return false
+		return passPacket
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
-		return false
+		return passPacket
 	}
 	now := time.Now()
 	r.sweep(now)
 	if inbound {
 		mapping := r.reverse[flow]
 		if mapping == nil {
-			return false
+			return passPacket
 		}
 		peer := mapping.original.Peer.Addr().As4()
 		copy(ip[12:16], peer[:])
@@ -80,21 +92,25 @@ func (r *redirector) translate(packet []byte, inbound bool) bool {
 		}
 		if mapping == nil {
 			if !syn || flow.Peer.Port() != 443 || len(r.forward)+len(r.retired) >= 256 {
-				return false
+				return passPacket
 			}
 			if previous, seen := r.passed[flow]; seen && previous.sequence == sequence {
-				return false
+				return passPacket
 			}
 			if len(r.passed) >= 4096 {
-				return false
+				return passPacket
 			}
-			mapping = r.reserveFlow(flow, sequence)
+			peer, lookup := selectPeer(flow)
+			if lookup {
+				return waitForDNS
+			}
+			mapping = r.reserveFlow(flow, sequence, peer)
 			if mapping == nil {
 				if r.passed == nil {
 					r.passed = make(map[Flow]passedSYN)
 				}
 				r.passed[flow] = passedSYN{sequence: sequence, at: now}
-				return false
+				return passPacket
 			}
 			delete(r.passed, flow)
 		}
@@ -106,7 +122,7 @@ func (r *redirector) translate(packet []byte, inbound bool) bool {
 		mapping.lastPacket = now
 	}
 	updateChecksums(ip, tcp)
-	return true
+	return redirectPacket
 }
 
 func (r *redirector) retire(mapping *redirectedFlow, now time.Time) {
@@ -164,8 +180,7 @@ func parseIPv4TCP(packet []byte, inbound bool) (ip, tcp []byte, flow Flow, ok bo
 	return ip, tcp, Flow{Local: a, Peer: b}, true
 }
 
-func (r *redirector) reserveFlow(flow Flow, initialSequence uint32) *redirectedFlow {
-	peer := r.selectPeer(flow)
+func (r *redirector) reserveFlow(flow Flow, initialSequence uint32, peer netip.Addr) *redirectedFlow {
 	if !peer.Is4() || peer == flow.Peer.Addr() || !peer.IsGlobalUnicast() {
 		return nil
 	}

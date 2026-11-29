@@ -27,16 +27,25 @@ const (
 	endpointStatusCount
 )
 
-func (p *endpointPolicy) acceptDNS(request dnsRequest, packet []byte) bool {
+func (p *endpointPolicy) acceptDNS(request dnsRequest, packet []byte) ([]netip.Addr, bool) {
 	addrs, ttl, ok := request.reply(packet)
 	if !ok {
-		return false
+		return nil, false
 	}
 	p.mu.Lock()
-	p.resolved = addrs
-	p.validUntil = p.now().Add(ttl)
+	if ttl > 0 {
+		p.resolved = addrs
+		p.validUntil = p.now().Add(ttl)
+	}
 	p.mu.Unlock()
-	return true
+	return addrs, true
+}
+
+func replacementFromAnswer(flow Flow, addresses []netip.Addr) netip.Addr {
+	if len(addresses) == 0 || slices.Contains(addresses, flow.Peer.Addr()) {
+		return netip.Addr{}
+	}
+	return addresses[0]
 }
 
 func (p *endpointPolicy) replacement(flow Flow) (netip.Addr, endpointStatus) {

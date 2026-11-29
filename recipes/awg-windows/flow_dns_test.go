@@ -77,12 +77,12 @@ func TestDNSTransactionStaysInsideTunnel(t *testing.T) {
 	}
 	reservation := &testLease{port: 60000}
 	r := &redirector{
-		selectPeer: func(flow Flow) netip.Addr {
+		selectPeer: func(flow Flow) (netip.Addr, bool) {
 			if flow.Local != owner {
-				return netip.Addr{}
+				return netip.Addr{}, false
 			}
 			peer, _ := policy.replacement(flow)
-			return peer
+			return peer, false
 		},
 		reserve: func(netip.Addr) (portLease, error) { return reservation, nil },
 	}

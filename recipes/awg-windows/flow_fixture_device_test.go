@@ -55,9 +55,11 @@ func (p *routedDevice) Write(bufs [][]byte, offset int) (int, error) {
 	default:
 	}
 	for i, buf := range bufs {
-		if p.pending.Load() && p.policy.acceptDNS(p.dns, buf[offset:]) {
-			p.pending.Store(false)
-			continue
+		if p.pending.Load() {
+			if _, ok := p.policy.acceptDNS(p.dns, buf[offset:]); ok {
+				p.pending.Store(false)
+				continue
+			}
 		}
 		p.redirect.translate(buf[offset:], true)
 		if _, err := p.Packets.Write(bufs[i:i+1], offset); err != nil {

@@ -27,11 +27,11 @@ func TestConcurrentConnectionsToSameReplacement(t *testing.T) {
 	ordinary := netip.MustParseAddrPort("192.0.2.90:55123")
 	var leases []*testLease
 	r := &redirector{
-		selectPeer: func(f Flow) netip.Addr {
+		selectPeer: func(f Flow) (netip.Addr, bool) {
 			if f.Local == local && (f.Peer == peerA || f.Peer == peerB) {
-				return replacement.Addr()
+				return replacement.Addr(), false
 			}
-			return netip.Addr{}
+			return netip.Addr{}, false
 		},
 		reserve: func(netip.Addr) (portLease, error) {
 			l := &testLease{port: 60000 + uint16(len(leases))}
@@ -83,7 +83,7 @@ func TestUnavailableReservationPreservesPacket(t *testing.T) {
 	p := tcpPacket(a, b, 2, nil)
 	expected := bytes.Clone(p)
 	r := &redirector{
-		selectPeer: func(Flow) netip.Addr { return netip.MustParseAddr("203.0.113.17") },
+		selectPeer: func(Flow) (netip.Addr, bool) { return netip.MustParseAddr("203.0.113.17"), false },
 		reserve:    func(netip.Addr) (portLease, error) { return nil, errors.New("busy") },
 	}
 	if r.translate(p, false) || !bytes.Equal(p, expected) {
@@ -102,11 +102,11 @@ func TestReusedTupleRechecksOwner(t *testing.T) {
 	allowed := true
 	lease := &testLease{port: 60000}
 	r := &redirector{
-		selectPeer: func(Flow) netip.Addr {
+		selectPeer: func(Flow) (netip.Addr, bool) {
 			if allowed {
-				return replacement.Addr()
+				return replacement.Addr(), false
 			}
-			return netip.Addr{}
+			return netip.Addr{}, false
 		},
 		reserve: func(netip.Addr) (portLease, error) { return lease, nil },
 	}
