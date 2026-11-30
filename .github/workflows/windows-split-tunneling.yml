@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: windows-split-${{ github.ref }}
@@ -117,11 +118,23 @@ jobs:
           cpack --config deploy/build/CPackConfig.cmake -G WIX -C Release -B deploy/build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & deploy/windows/verify-update-msi.ps1 -BuildDirectory deploy/build
-      - name: Check MSI service stop and restart
+      - name: Download the diagnostic 1.1.9 MSI
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-update-msi
+          github-token: ${{ github.token }}
+          run-id: 46402946168
+          path: previous-msi
+      - name: Check app policy immediately after the 1.1.9 MSI upgrade
         shell: pwsh
         env:
           AMNEZIA_RUN_WFP_TESTS: '1'
-        run: deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory deploy/build
+        run: |
+          $previous = 'previous-msi/AWG-Connect_1.1.9_windows_x64.msi'
+          if ((Get-FileHash -LiteralPath $previous).Hash -ne '200e302ff3db8a3f74bfb6ecded73dd58329694f74cfaded91443f42a323b551') {
+            throw 'The baseline must match the diagnostic 1.1.9 installed on the affected machine.'
+          }
+          deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory deploy/build -PreviousPackage $previous
       - name: Upload MSI candidate
         uses: actions/upload-artifact@v4
         with:
@@ -136,6 +149,7 @@ jobs:
           path: |
             deploy/build/client/tests/Testing/Temporary/LastTest.log
             deploy/build/awg-service-install.log
+            deploy/build/awg-service-previous-install.log
             deploy/build/awg-service-uninstall.log
           retention-days: 7
       - name: Upload portable regression tests
