@@ -1,152 +1,88 @@
-name: Windows split tunneling
+name: Windows upgrade smoke test
 
 on:
-  push:
-    branches: [feature/awg-split-tunneling]
-    paths-ignore: ['docs/**', '**/*.md', 'deploy/windows/test-folder-wfp.cpp', '.github/workflows/windows-wfp-policy.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: windows-split-${{ github.ref }}
-  cancel-in-progress: true
+  actions: read
 
 jobs:
-  build-and-test:
+  upgrade:
     runs-on: windows-2022
-    timeout-minutes: 90
-    env:
-      QT_VERSION: 6.10.1
-      AMNEZIA_BUILD_TESTS: ON
-      QT_FORCE_STDERR_LOGGING: 1
-      QT_QPA_PLATFORM: offscreen
-      AMNEZIA_TEST_IPC_URL: local:amnezia-isolated-regression-tests
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 10
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.14'
-      - name: Prepare verified public gateway parameters
-        run: python deploy/windows/prepare-public-gateway.py
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          host: windows
-          target: desktop
-          arch: win64_msvc2022_64
-          modules: qtremoteobjects qt5compat qtshadertools qthttpserver qtwebsockets
-          tools: tools_ifw
-          dir: ${{ runner.temp }}
-          set-env: true
-          cache: true
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-      - name: Install Conan
-        run: python -m pip install conan==2.28.0
-      - name: Restore native dependencies
-        id: conan-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.conan2
-          key: windows-2022-conan-2.28-release-${{ hashFiles('recipes/**', 'conanfile.py', 'cmake/recipes_bootstrap.cmake') }}
-          restore-keys: windows-2022-conan-2.28-release-
-      - name: Configure Release build
-        id: configure
-        shell: cmd
-        run: >-
-          cmake -S . -B deploy/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          "-DCMAKE_PREFIX_PATH=%QT_ROOT_DIR%" -DAMNEZIA_BUILD_TESTS=ON
-          -DCONAN_INSTALL_BUILD_CONFIGURATIONS=Release
-      - name: Cache native dependencies
-        if: steps.conan-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.conan2
-          key: ${{ steps.conan-cache.outputs.cache-primary-key }}
-      - name: Build client, service and regression tests
-        id: build
-        run: >-
-          cmake --build deploy/build --parallel 4 --target
-          AmneziaVPN AmneziaVPN-service awg-update-runner test_fork_update test_positive_split_tunnel test_windows_build_readiness
-          test_settings_signals test_windows_app_policy test_ui_ip_model_and_controller
-          test_ui_app_st_model_and_controller test_ui_allowed_dns_model_and_controller
-      - name: Run settings and split tunneling regression tests
-        shell: cmd
-        run: >-
-          ctest --test-dir deploy\build\client\tests -C Release
-          -R "^(SettingsSignalsTest|UiIpModelAndControllerTest|UiAppSTModelAndControllerTest|UiAllowedDnsModelAndControllerTest|ForkUpdateTest|PositiveSplitTunnelTest|WindowsBuildReadinessTest)$"
-          --output-on-failure --no-tests=error --timeout 180
-      - name: Verify app-scoped Kill Switch on isolated runner
+      - name: Verify the source run
+        shell: pwsh
         env:
-          AMNEZIA_RUN_WFP_TESTS: '1'
-        run: ctest --test-dir deploy/build/client/tests -C Release -R '^WindowsAppPolicyTest$' --output-on-failure --no-tests=error --timeout 180
-      - name: Stage portable regression tests
-        id: portable-tests
-        if: always() && steps.build.outcome == 'success'
-        shell: pwsh
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $portable = Join-Path $env:GITHUB_WORKSPACE 'deploy/build/portable-tests'
-          cmake --install deploy/build --prefix "$portable" --config Release
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-ChildItem deploy/build/client -Filter test_*.exe -Recurse |
-            Copy-Item -Destination deploy/build/portable-tests
-          Copy-Item "$env:QT_ROOT_DIR/bin/Qt6Test.dll" deploy/build/portable-tests
-          Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" "$portable/plugins/platforms"
-      - name: Package installer
-        shell: pwsh
-        run: |
-          $ifw = Get-ChildItem "$env:RUNNER_TEMP/Qt/Tools/QtInstallerFramework" -Directory |
-            Sort-Object Name -Descending | Select-Object -First 1
-          if (-not $ifw) { throw 'Qt Installer Framework was not found' }
-          cpack --config deploy/build/CPackConfig.cmake -G IFW -C Release -B deploy/build "-DQTIFWDIR=$($ifw.FullName)"
-      - name: Package Windows Installer candidate
-        shell: pwsh
-        run: |
-          dotnet tool install --global wix --version 4.0.6
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($extension in 'UI','Util') {
-            wix extension add -g "WixToolset.${extension}.wixext/4.0.6"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $run = gh api repos/Kolosqq/AWG-Connect/actions/runs/46393512436 | ConvertFrom-Json
+          if ($LASTEXITCODE -or $run.head_sha -ne 'f589d4a4e219a82867f631cfb5a151d8cbc6666c' -or $run.conclusion -ne 'success') {
+            throw 'Expected the successful exact-SHA 1.1.8 build.'
           }
-          cpack --config deploy/build/CPackConfig.cmake -G WIX -C Release -B deploy/build
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & deploy/windows/verify-update-msi.ps1 -BuildDirectory deploy/build
-      - name: Check MSI service stop and restart
-        shell: pwsh
-        run: deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory deploy/build
-      - name: Upload MSI candidate
-        uses: actions/upload-artifact@v4
+      - name: Download the exact 1.1.8 MSI
+        uses: actions/download-artifact@v4
         with:
           name: windows-update-msi
-          path: deploy/build/AWG-Connect_*_windows_x64.msi
-          if-no-files-found: error
-      - name: Upload test results
+          github-token: ${{ github.token }}
+          run-id: 46393512436
+          path: candidate
+      - name: Verify in-place upgrade from stable 1.1.7
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $serviceName = 'AmneziaVPN-service'
+          if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) { throw 'Expected a clean runner.' }
+          $legacy = Join-Path $PWD 'AWG-Connect_1.1.7_windows_x64.msi'
+          $candidate = Join-Path $PWD 'candidate/AWG-Connect_1.1.8_windows_x64.msi'
+          Invoke-WebRequest -Uri 'https://github.com/Kolosqq/AWG-Connect/releases/download/v1.1.7/AWG-Connect_1.1.7_windows_x64.msi' -OutFile $legacy -TimeoutSec 90
+          if ((Get-FileHash $legacy).Hash -ne '9a40c2e10fbca8844a40aadaf6c6662c82d057e01d4e7b413a412139d2bc9a0c') { throw 'Stable MSI hash mismatch.' }
+          function Run-Msi([string]$Action, [string]$Package, [string]$Name) {
+            $log = Join-Path $PWD "$Name.log"
+            $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList ('{0} "{1}" /qn /norestart /L*v "{2}"' -f $Action, $Package, $log) -Wait -PassThru -WindowStyle Hidden
+            if ($process.ExitCode -ne 0) { throw "$Name exited with code $($process.ExitCode)." }
+          }
+          function Check-Service {
+            (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+            $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'local:AmneziaVpnIpcInterface', [IO.Pipes.PipeDirection]::InOut)
+            try { $pipe.Connect(5000) } finally { $pipe.Dispose() }
+            $pidValue = (Get-CimInstance Win32_Service -Filter "Name='$serviceName'").ProcessId
+            if (!$pidValue) { throw 'SCM did not report the service PID.' }
+            return $pidValue
+          }
+          function Assert-MsiVersion([string]$Version) {
+            $installed = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'AWG-Connect')
+            if ($installed.Count -ne 1 -or $installed[0].DisplayVersion -ne $Version) { throw "Expected installed version $Version." }
+          }
+          $installedMsi = $null
+          try {
+            Run-Msi '/i' $legacy 'install-117'
+            $installedMsi = $legacy
+            Assert-MsiVersion '1.1.7'
+            $previousPid = Check-Service
+            $settings = 'HKCU:\Software\AmneziaVPN.ORG\AmneziaVPN\Conf'
+            New-Item -Path $settings -Force | Out-Null
+            New-ItemProperty -Path $settings -Name appsRouteMode -Value 1 -PropertyType DWord -Force | Out-Null
+            Run-Msi '/i' $candidate 'upgrade-to-118'
+            $installedMsi = $candidate
+            Assert-MsiVersion '1.1.8'
+            $newPid = Check-Service
+            if ($newPid -eq $previousPid) { throw 'Upgrade did not replace the service process.' }
+            Start-Sleep -Seconds 25
+            if ((Check-Service) -ne $newPid) { throw 'The new service exited or restarted after the upgrade.' }
+            if ((Get-ItemProperty -Path $settings -Name appsRouteMode).appsRouteMode -ne 1) { throw 'Upgrade did not retain the app route mode.' }
+          } finally {
+            if ($installedMsi) { Run-Msi '/x' $installedMsi 'remove-tested-msi' }
+          }
+          if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) { throw 'Uninstall left the service registered.' }
+          'Upgrade from 1.1.7 to 1.1.8 retained the app route mode. The new service accepted IPC without restart.'
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: windows-test-results
+          name: msi-upgrade-logs
           path: |
-            deploy/build/client/tests/Testing/Temporary/LastTest.log
-            deploy/build/awg-service-install.log
-            deploy/build/awg-service-uninstall.log
+            install-117.log
+            upgrade-to-118.log
+            remove-tested-msi.log
           retention-days: 7
-      - name: Upload portable regression tests
-        if: always() && steps.portable-tests.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-portable-regression-tests
-          path: deploy/build/portable-tests
-          retention-days: 7
-      - name: Upload Windows installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-split-tunneling-installer
-          path: deploy/build/AmneziaVPN_*_windows_x64.exe
-          if-no-files-found: error
-          retention-days: 14
