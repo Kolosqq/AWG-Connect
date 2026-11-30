@@ -117,6 +117,9 @@ jobs:
           cpack --config deploy/build/CPackConfig.cmake -G WIX -C Release -B deploy/build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & deploy/windows/verify-update-msi.ps1 -BuildDirectory deploy/build
+      - name: Check MSI service stop and restart
+        shell: pwsh
+        run: deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory deploy/build
       - name: Upload MSI candidate
         uses: actions/upload-artifact@v4
         with:
@@ -128,7 +131,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-test-results
-          path: deploy/build/client/tests/Testing/Temporary/LastTest.log
+          path: |
+            deploy/build/client/tests/Testing/Temporary/LastTest.log
+            deploy/build/awg-service-install.log
+            deploy/build/awg-service-uninstall.log
           retention-days: 7
       - name: Upload portable regression tests
         if: always() && steps.portable-tests.outcome == 'success'

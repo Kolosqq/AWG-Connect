@@ -1,0 +1,67 @@
+param([Parameter(Mandatory)][string]$BuildDirectory)
+
+$ErrorActionPreference = 'Stop'
+$serviceName = 'AmneziaVPN-service'
+$displayName = 'AmneziaVPN Service'
+$packages = @(Get-ChildItem -LiteralPath $BuildDirectory -Filter 'AWG-Connect_*_windows_x64.msi' -File)
+if ($packages.Count -ne 1) {
+    throw 'Expected one AWG Connect MSI.'
+}
+if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
+    throw 'The MSI service lifecycle test requires an isolated Windows machine without AWG Connect installed.'
+}
+$null = Get-WinEvent -ListLog System
+$started = Get-Date
+$waitTimeout = [TimeSpan]::FromSeconds(30)
+$msiExec = Join-Path $env:SystemRoot 'System32/msiexec.exe'
+$package = $packages[0]
+
+function Invoke-Installer([string]$Action, [string]$LogName) {
+    $log = Join-Path $package.DirectoryName $LogName
+    $arguments = "$Action `"$($package.FullName)`" /qn /norestart /L*v `"$log`""
+    $installer = Start-Process -FilePath $msiExec -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+    if ($installer.ExitCode -ne 0) {
+        throw "Windows Installer returned $($installer.ExitCode). See $LogName."
+    }
+}
+
+function Wait-ForService {
+    (Get-Service -Name $serviceName).WaitForStatus('Running', $waitTimeout)
+    $socket = [System.IO.Pipes.NamedPipeClientStream]::new('.', 'local:AmneziaVpnIpcInterface',
+        [System.IO.Pipes.PipeDirection]::InOut)
+    try {
+        $socket.Connect([int]$waitTimeout.TotalMilliseconds)
+    } finally {
+        $socket.Dispose()
+    }
+}
+
+$installed = $false
+try {
+    Invoke-Installer '/i' 'awg-service-install.log'
+    $installed = $true
+    Wait-ForService
+    $service = Get-Service -Name $serviceName
+    Stop-Service -InputObject $service
+    $service.WaitForStatus('Stopped', $waitTimeout)
+    Start-Service -Name $serviceName
+    Wait-ForService
+} finally {
+    if ($installed -or (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
+        Invoke-Installer '/x' 'awg-service-uninstall.log'
+    }
+}
+if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
+    throw 'Uninstall left the AWG Connect service registered.'
+}
+
+$events = Get-WinEvent -FilterHashtable @{
+    LogName = 'System'
+    ProviderName = 'Service Control Manager'
+    Id = @(7031, 7034)
+    StartTime = $started
+} -ErrorAction SilentlyContinue
+if ($events | Where-Object { $_.Properties[0].Value -in $displayName, $serviceName }) {
+    throw 'Windows reported an unexpected AWG Connect service termination.'
+}
+Write-Output 'AWG Connect service started, stopped, restarted and uninstalled cleanly.'

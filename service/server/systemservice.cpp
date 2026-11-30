@@ -39,11 +39,16 @@ SystemService::SystemService(int argc, char **argv)
 
 void SystemService::start()
 {
-    QCoreApplication* app = application();
-    m_localServer  = new LocalServer();
+    m_localServer = new LocalServer();
 }
 
 void SystemService::stop()
 {
+#ifdef Q_OS_WIN
+    if (m_localServer) {
+        m_localServer->daemon.deactivate();
+    }
+#endif
     delete m_localServer;
+    m_localServer = nullptr;
 }
