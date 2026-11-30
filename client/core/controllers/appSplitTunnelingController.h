@@ -24,6 +24,8 @@ public:
     QVector<amnezia::InstalledAppInfo> getApps() const;
     bool isChatGptCodexPresetEnabled() const;
     bool setChatGptCodexPresetEnabled(bool enabled);
+    QStringList windowsPackageFamilies() const;
+    bool setWindowsPackageFamilies(const QStringList &families);
 
 private:
     SecureAppSettingsRepository* m_appSettingsRepository;

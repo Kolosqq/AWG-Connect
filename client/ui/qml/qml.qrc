@@ -26,6 +26,7 @@
         <file>Components/RunningAppsDialog.qml</file>
         <file>Components/AppSelectionDrawer.qml</file>
         <file>Components/PopularAppsDrawer.qml</file>
+        <file>Components/WindowsApplicationsDialog.qml</file>
         <file>Components/QuestionDrawer.qml</file>
         <file>Components/SelectLanguageDrawer.qml</file>
         <file>Components/ServersListView.qml</file>

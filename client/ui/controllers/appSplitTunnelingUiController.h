@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QUrl>
+#include <QVariant>
 #include <QVector>
 
 #include "core/controllers/appSplitTunnelingController.h"
@@ -36,6 +37,9 @@ public slots:
     bool isSplitTunnelingEnabled() const;
     bool isChatGptCodexPresetEnabled() const;
     bool setChatGptCodexPresetEnabled(bool enabled);
+    QVariantList windowsApplications() const;
+    QStringList windowsPackageFamilies() const;
+    bool setWindowsPackageFamilies(const QStringList &families);
 
     QStringList savedExecutablePaths() const;
     void updateModel();

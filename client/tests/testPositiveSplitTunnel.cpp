@@ -115,6 +115,24 @@ private slots:
         QCOMPARE(codexPackageFolders::currentSelection(ordinary, lookup), ordinary);
         QCOMPARE(lookups, 0);
     }
+
+    void resolvesWindowsApplicationsByPackageFamily()
+    {
+        const QString family = "Example.App_123456789abcd";
+        const QString oldFolder = "C:/Program Files/WindowsApps/Example.App_1.0.0.0_x64__123456789abcd/";
+        const QString newFolder = "D:/WindowsApps/Example.App_2.0.0.0_x64__123456789abcd/";
+        const QString differentPublisher = "D:/WindowsApps/Example.App_2.0.0.0_x64__aaaaaaaaaaaaa/";
+        const QStringList saved { family.toLower() };
+
+        QCOMPARE(windowsAppPackages::folders(saved, { { family, "Example", oldFolder } }), QStringList { oldFolder });
+        const QList<windowsAppPackages::Package> afterUpdate { { family, "Example", newFolder },
+                                                               { family, "Example", newFolder },
+                                                               { "Example.App_aaaaaaaaaaaaa",
+                                                                 "Example",
+                                                                 differentPublisher } };
+        QCOMPARE(windowsAppPackages::folders(saved, afterUpdate), QStringList { newFolder });
+        QVERIFY(windowsAppPackages::folders(saved, { }).isEmpty());
+    }
 #endif
 
     void resolvesFoldersRecursivelyAndRefreshes()

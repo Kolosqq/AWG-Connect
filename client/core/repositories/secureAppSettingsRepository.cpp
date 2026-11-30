@@ -282,17 +282,39 @@ void SecureAppSettingsRepository::setChatGptCodexPresetEnabled(bool enabled)
     setValue("Conf/popularApps/chatGptCodex", enabled);
 }
 
+QStringList SecureAppSettingsRepository::windowsPackageFamilies(AppsRouteMode mode) const
+{
+    return value("Conf/windowsPackageFamilies/" + appsRouteModeString(mode)).toStringList();
+}
+
+bool SecureAppSettingsRepository::setWindowsPackageFamilies(AppsRouteMode mode, QStringList families)
+{
+    for (auto &family : families) {
+        family = family.trimmed().toCaseFolded();
+    }
+    families.removeAll(QString());
+    families.removeDuplicates();
+    families.sort();
+    if (families == windowsPackageFamilies(mode)) {
+        return false;
+    }
+    setValue("Conf/windowsPackageFamilies/" + appsRouteModeString(mode), families);
+    return true;
+}
+
 QStringList SecureAppSettingsRepository::windowsVpnAppPaths(AppsRouteMode mode) const
 {
     QStringList paths;
     for (const auto &app : vpnApps(mode)) {
         paths.append(appSelection::localPath(app.appPath.isEmpty() ? app.packageName : app.appPath));
     }
+    auto folders = windowsAppPackages::folders(windowsPackageFamilies(mode));
     if (mode == AppsRouteMode::VpnOnlyForwardApps && isChatGptCodexPresetEnabled()) {
-        for (const auto &folder : codexPackageFolders::presetFolders()) {
-            if (!paths.contains(folder, Qt::CaseInsensitive)) {
-                paths.append(folder);
-            }
+        folders.append(codexPackageFolders::presetFolders());
+    }
+    for (const auto &folder : folders) {
+        if (!paths.contains(folder, Qt::CaseInsensitive)) {
+            paths.append(folder);
         }
     }
     return paths;

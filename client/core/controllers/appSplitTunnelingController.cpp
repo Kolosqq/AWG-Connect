@@ -52,6 +52,7 @@ void AppSplitTunnelingController::clearAppsList()
 {
     m_apps.clear();
     m_appSettingsRepository->setVpnApps(m_currentRouteMode, m_apps);
+    setWindowsPackageFamilies({ });
 }
 
 void AppSplitTunnelingController::setRouteMode(AppsRouteMode routeMode)
@@ -103,3 +104,21 @@ bool AppSplitTunnelingController::setChatGptCodexPresetEnabled(bool enabled)
     return false;
 }
 
+QStringList AppSplitTunnelingController::windowsPackageFamilies() const
+{
+#ifdef Q_OS_WIN
+    return m_appSettingsRepository->windowsPackageFamilies(m_currentRouteMode);
+#else
+    return { };
+#endif
+}
+
+bool AppSplitTunnelingController::setWindowsPackageFamilies(const QStringList &families)
+{
+#ifdef Q_OS_WIN
+    return m_appSettingsRepository->setWindowsPackageFamilies(m_currentRouteMode, families);
+#else
+    Q_UNUSED(families);
+    return false;
+#endif
+}

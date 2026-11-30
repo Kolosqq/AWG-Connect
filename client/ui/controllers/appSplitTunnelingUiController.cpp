@@ -1,6 +1,11 @@
 #include "appSplitTunnelingUiController.h"
 
 #include <QFileInfo>
+#include <QMap>
+#ifdef Q_OS_WIN
+    #include "platforms/windows/codexPackageFolders.h"
+    #include <algorithm>
+#endif
 
 #include "core/utils/errorCodes.h"
 #include "core/utils/routeModes.h"
@@ -119,6 +124,39 @@ bool AppSplitTunnelingUiController::setChatGptCodexPresetEnabled(bool enabled)
     }
     emit chatGptCodexPresetEnabledChanged();
     return true;
+}
+
+QVariantList AppSplitTunnelingUiController::windowsApplications() const
+{
+    QVariantList applications;
+#ifdef Q_OS_WIN
+    QMap<QString, QString> names;
+    for (const auto &package : windowsAppPackages::installed()) {
+        names.insert(package.family.toCaseFolded(), package.name);
+    }
+    for (const auto &family : windowsPackageFamilies()) {
+        if (!names.contains(family)) {
+            names.insert(family, family);
+        }
+    }
+    for (auto it = names.cbegin(); it != names.cend(); ++it) {
+        applications.append(QVariantMap { { "family", it.key() }, { "name", it.value() } });
+    }
+    std::stable_sort(applications.begin(), applications.end(), [](const QVariant &first, const QVariant &second) {
+        return first.toMap().value("name").toString().localeAwareCompare(second.toMap().value("name").toString()) < 0;
+    });
+#endif
+    return applications;
+}
+
+QStringList AppSplitTunnelingUiController::windowsPackageFamilies() const
+{
+    return m_appSplitTunnelingController->windowsPackageFamilies();
+}
+
+bool AppSplitTunnelingUiController::setWindowsPackageFamilies(const QStringList &families)
+{
+    return m_appSplitTunnelingController->setWindowsPackageFamilies(families);
 }
 
 void AppSplitTunnelingUiController::updateModel()

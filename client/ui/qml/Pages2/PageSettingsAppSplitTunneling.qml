@@ -261,9 +261,14 @@ PageType {
         showPopularApps: Qt.platform.os === "windows" && AppSplitTunnelingController.routeMode === 1
         onRunningAppsRequested: runningAppsDialog.open()
         onPopularAppsRequested: popularAppsDrawer.open()
+        onWindowsAppsRequested: windowsApplicationsDialog.open()
     }
 
     PopularAppsDrawer {
         id: popularAppsDrawer
+    }
+
+    WindowsApplicationsDialog {
+        id: windowsApplicationsDialog
     }
 }

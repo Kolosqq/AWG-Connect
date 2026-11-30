@@ -11,6 +11,7 @@ SheetType {
 
     signal runningAppsRequested()
     signal popularAppsRequested()
+    signal windowsAppsRequested()
 
     property bool showPopularApps: false
 
@@ -44,6 +45,15 @@ SheetType {
             onClicked: {
                 root.close()
                 root.runningAppsRequested()
+            }
+        }
+        ListItemType {
+            Layout.fillWidth: true
+            text: qsTr("Windows applications")
+            trailingIconSource: "qrc:/images/controls/chevron-right.svg"
+            onClicked: {
+                root.close()
+                root.windowsAppsRequested()
             }
         }
         ListItemType {

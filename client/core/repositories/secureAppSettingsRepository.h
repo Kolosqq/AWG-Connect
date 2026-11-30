@@ -57,6 +57,8 @@ public:
 #ifdef Q_OS_WIN
     bool isChatGptCodexPresetEnabled() const;
     void setChatGptCodexPresetEnabled(bool enabled);
+    QStringList windowsPackageFamilies(AppsRouteMode mode) const;
+    bool setWindowsPackageFamilies(AppsRouteMode mode, QStringList families);
     QStringList windowsVpnAppPaths(AppsRouteMode mode) const;
 #endif
     bool isAppsSplitTunnelingEnabled() const;

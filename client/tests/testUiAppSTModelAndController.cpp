@@ -13,6 +13,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
+#include <algorithm>
 
 #include "core/models/serverDescription.h"
 #include "secureQSettings.h"
@@ -73,6 +74,11 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(choices, "runningAppsRequested"));
         QTRY_VERIFY(processes->property("opened").toBool());
         QVERIFY(QMetaObject::invokeMethod(processes, "close"));
+        auto windowsApplications = page->findChild<QObject *>("windowsApplicationsDialog");
+        QVERIFY(windowsApplications);
+        QVERIFY(QMetaObject::invokeMethod(choices, "windowsAppsRequested"));
+        QTRY_VERIFY(windowsApplications->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(windowsApplications, "close"));
 #endif
         QVERIFY(QMetaObject::invokeMethod(selector, "activated", Q_ARG(int, 0)));
         QCOMPARE(controller.m_appSplitTunnelingUiController->getRouteMode(), int(AppsRouteMode::VpnOnlyForwardApps));
@@ -137,6 +143,27 @@ private slots:
         controller->removeApp(0);
         QCOMPARE(controller->getRouteMode(), int(AppsRouteMode::VpnOnlyForwardApps));
         QCOMPARE(model->rowCount(), 0);
+    }
+
+    void testWindowsApplicationSelectionIsSeparateByRouteMode()
+    {
+#ifdef Q_OS_WIN
+        auto controller = m_coreController->m_appSplitTunnelingUiController;
+        controller->setRouteMode(AppsRouteMode::VpnOnlyForwardApps);
+        const QString family = "example.app_123456789abcd";
+        QVERIFY(controller->windowsPackageFamilies().isEmpty());
+        QVERIFY(controller->setWindowsPackageFamilies({ family, family.toUpper() }));
+        QCOMPARE(controller->windowsPackageFamilies(), QStringList { family });
+        QVERIFY(!controller->setWindowsPackageFamilies({ family }));
+        const auto apps = controller->windowsApplications();
+        QVERIFY(std::any_of(apps.cbegin(), apps.cend(),
+                            [&](const QVariant &entry) { return entry.toMap().value("family").toString() == family; }));
+        controller->setRouteMode(AppsRouteMode::VpnAllExceptApps);
+        QVERIFY(controller->windowsPackageFamilies().isEmpty());
+        controller->setRouteMode(AppsRouteMode::VpnOnlyForwardApps);
+        QCOMPARE(controller->windowsPackageFamilies(), QStringList { family });
+        QVERIFY(controller->setWindowsPackageFamilies({ }));
+#endif
     }
 
     void testFolderAndRunningProcessSelection()

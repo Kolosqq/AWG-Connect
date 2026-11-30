@@ -1,6 +1,9 @@
 #include <roapi.h>
+#include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Foundation.Metadata.h>
+#include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Management.Deployment.h>
 #include <winrt/Windows.Storage.h>
 
@@ -19,6 +22,43 @@
 
 namespace
 {
+    template<typename Visitor> void visitRegisteredPackages(Visitor visit)
+    {
+        const HRESULT initialized = RoInitialize(RO_INIT_MULTITHREADED);
+        if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) {
+            return;
+        }
+        const auto apartment = qScopeGuard([initialized] {
+            if (SUCCEEDED(initialized)) {
+                RoUninitialize();
+            }
+        });
+        try {
+            const winrt::Windows::Management::Deployment::PackageManager manager;
+            for (const auto &package : manager.FindPackagesForUser(L"")) {
+                try {
+                    visit(package);
+                } catch (const winrt::hresult_error &) {
+                    // A package can be removed while Windows enumerates it.
+                }
+            }
+        } catch (const winrt::hresult_error &) {
+            return;
+        }
+    }
+
+    QString packageFolder(const winrt::Windows::ApplicationModel::Package &package)
+    {
+        const auto path = QDir::fromNativeSeparators(QString::fromWCharArray(package.InstalledLocation().Path().c_str()));
+        const QFileInfo folder(path);
+        if (!folder.isAbsolute() || folder.dir().dirName().compare("WindowsApps", Qt::CaseInsensitive) != 0
+            || folder.fileName().compare(QString::fromWCharArray(package.Id().FullName().c_str()), Qt::CaseInsensitive)
+                    != 0) {
+            return { };
+        }
+        return path + '/';
+    }
+
     QString familyKey(const QString &path)
     {
         static const QRegularExpression package(
@@ -50,36 +90,79 @@ QStringList codexPackageFolders::presetFolders()
 
 QStringList codexPackageFolders::registeredFolders()
 {
-    const HRESULT initialized = RoInitialize(RO_INIT_MULTITHREADED);
-    if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) {
-        return { };
-    }
-    const auto apartment = qScopeGuard([initialized] {
-        if (SUCCEEDED(initialized)) {
-            RoUninitialize();
+    QStringList folders;
+    visitRegisteredPackages([&](const auto &package) {
+        const QString name = QString::fromWCharArray(package.Id().Name().c_str());
+        if (name != "OpenAI.Codex" && !name.startsWith("OpenAI.CodexPrimaryRuntime.v")) {
+            return;
+        }
+        const QString folder = packageFolder(package);
+        if (!folder.isEmpty()) {
+            folders.append(folder);
         }
     });
-    QStringList folders;
-    try {
-        const winrt::Windows::Management::Deployment::PackageManager manager;
-        for (const auto &package : manager.FindPackagesForUser(L"")) {
-            const auto id = package.Id();
-            const QString name = QString::fromWCharArray(id.Name().c_str());
-            if (name != "OpenAI.Codex" && !name.startsWith("OpenAI.CodexPrimaryRuntime.v")) {
-                continue;
-            }
-            const auto path =
-                    QDir::fromNativeSeparators(QString::fromWCharArray(package.InstalledLocation().Path().c_str()));
-            if (QFileInfo(path).fileName().compare(QString::fromWCharArray(id.FullName().c_str()), Qt::CaseInsensitive)
-                == 0) {
-                folders.append(path + '/');
-            }
-        }
-    } catch (const winrt::hresult_error &) {
-        return { };
-    }
     folders.sort(Qt::CaseInsensitive);
     return folders;
+}
+
+QList<windowsAppPackages::Package> windowsAppPackages::installed()
+{
+    QList<Package> packages;
+    visitRegisteredPackages([&](const auto &package) {
+        if (package.IsFramework() || package.IsResourcePackage()) {
+            return;
+        }
+        const QString folder = packageFolder(package);
+        if (folder.isEmpty()) {
+            return;
+        }
+        const auto id = package.Id();
+        static const bool supportsAppList = winrt::Windows::Foundation::Metadata::ApiInformation::IsMethodPresent(
+                L"Windows.ApplicationModel.Package", L"GetAppListEntries");
+        QString name;
+        if (supportsAppList) {
+            const auto entries = package.GetAppListEntries();
+            if (entries.Size() == 0) {
+                return;
+            }
+            name = QString::fromWCharArray(entries.GetAt(0).DisplayInfo().DisplayName().c_str());
+        } else {
+            name = QString::fromWCharArray(package.DisplayName().c_str());
+        }
+        if (name.isEmpty()) {
+            name = QString::fromWCharArray(id.Name().c_str());
+        }
+        packages.append({ QString::fromWCharArray(id.FamilyName().c_str()), name, folder });
+    });
+    return packages;
+}
+
+QStringList windowsAppPackages::folders(const QStringList &families)
+{
+    if (families.isEmpty()) {
+        return { };
+    }
+    QList<Package> packages;
+    visitRegisteredPackages([&](const auto &package) {
+        const QString family = QString::fromWCharArray(package.Id().FamilyName().c_str());
+        if (families.contains(family, Qt::CaseInsensitive)) {
+            packages.append({ family, { }, packageFolder(package) });
+        }
+    });
+    return folders(families, packages);
+}
+
+QStringList windowsAppPackages::folders(const QStringList &families, const QList<Package> &packages)
+{
+    QStringList paths;
+    for (const auto &package : packages) {
+        if (!package.folder.isEmpty() && families.contains(package.family, Qt::CaseInsensitive)
+            && !paths.contains(package.folder, Qt::CaseInsensitive)) {
+            paths.append(package.folder);
+        }
+    }
+    paths.sort(Qt::CaseInsensitive);
+    return paths;
 }
 
 QVector<amnezia::InstalledAppInfo> codexPackageFolders::currentSelection(const QVector<amnezia::InstalledAppInfo> &saved,

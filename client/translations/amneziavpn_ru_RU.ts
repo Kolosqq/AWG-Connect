@@ -7743,6 +7743,14 @@ Remove the server from the app to continue.</source>
 <context>
     <name>AppSelectionDrawer</name>
     <message>
+        <source>Windows applications</source>
+        <translation>Приложения Windows</translation>
+    </message>
+    <message>
+        <source>Popular applications</source>
+        <translation>Популярные приложения</translation>
+    </message>
+    <message>
         <source>Choose executable</source>
         <translation>Выбрать EXE-файл</translation>
     </message>
@@ -7765,6 +7773,52 @@ Remove the server from the app to continue.</source>
     <message>
         <source>Choose a folder including its subfolders</source>
         <translation>Выбрать папку со всеми вложенными папками</translation>
+    </message>
+</context>
+<context>
+    <name>PopularAppsDrawer</name>
+    <message>
+        <source>Popular applications</source>
+        <translation>Популярные приложения</translation>
+    </message>
+    <message>
+        <source>ChatGPT and Codex</source>
+        <translation>ChatGPT и Codex</translation>
+    </message>
+    <message>
+        <source>If ChatGPT was already open when you enabled this option, restart it if needed.</source>
+        <translation>Если ChatGPT был открыт до включения этой опции, при необходимости перезапустите приложение.</translation>
+    </message>
+    <message>
+        <source>Send ChatGPT and Codex through VPN</source>
+        <translation>Направлять ChatGPT и Codex через VPN</translation>
+    </message>
+</context>
+<context>
+    <name>WindowsApplicationsDialog</name>
+    <message>
+        <source>Windows applications</source>
+        <translation>Приложения Windows</translation>
+    </message>
+    <message>
+        <source>Search applications</source>
+        <translation>Поиск приложений</translation>
+    </message>
+    <message>
+        <source>No matching applications</source>
+        <translation>Приложения не найдены</translation>
+    </message>
+    <message>
+        <source>No packaged Windows applications found</source>
+        <translation>Установленные пакетные приложения Windows не найдены</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Сохранить</translation>
     </message>
 </context>
 <context>

@@ -25,7 +25,7 @@ SheetType {
             Layout.fillWidth: true
             enabled: !ConnectionController.isConnectionInProgress
             text: qsTr("ChatGPT and Codex")
-            subtitle: qsTr("Uses the installed desktop app and its runtime.")
+            subtitle: qsTr("If ChatGPT was already open when you enabled this option, restart it if needed.")
             onClicked: preset.togglePreset(!preset.checked)
 
             SwitchType {
