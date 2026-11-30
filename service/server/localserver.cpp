@@ -24,6 +24,7 @@ Logger logger("WgDaemonServer");
 LocalServer::LocalServer(QObject *parent) : QObject(parent),
     m_ipcServer(this)
 {
+#ifndef Q_OS_WIN
     // Create the server and listen outside of QtRO
     m_server = QSharedPointer<QLocalServer>(new QLocalServer(this));
     m_server->setSocketOptions(QLocalServer::WorldAccessOption);
@@ -42,10 +43,14 @@ LocalServer::LocalServer(QObject *parent) : QObject(parent),
             m_serverNode.enableRemoting(&m_ipcServer);
         }
     });
+#endif
 
     // Init Mozilla Wireguard Daemon
     if (!server.initialize()) {
         logger.error() << "Failed to initialize the server";
+#ifdef Q_OS_WIN
+        Logger::windowsAppPolicyError("Service: could not open the tunnel IPC listener");
+#endif
         return;
     }
 
@@ -69,6 +74,13 @@ LocalServer::LocalServer(QObject *parent) : QObject(parent),
 #ifdef Q_OS_WIN
     // Signal handling for a proper shutdown.
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this]() { daemon.deactivate(); });
+
+    QRemoteObjectHost::setLocalServerOptions(QLocalServer::WorldAccessOption);
+    const QUrl serviceUrl("local:" + amnezia::getIpcServiceUrl());
+    if (!m_serverNode.setHostUrl(serviceUrl) || !m_serverNode.enableRemoting(&m_ipcServer)) {
+        Logger::windowsAppPolicyError(QStringLiteral("Service: could not publish the IPC interface, QtRO error %1")
+                                              .arg(m_serverNode.lastError()));
+    }
 #endif
 }
 

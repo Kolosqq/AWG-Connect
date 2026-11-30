@@ -36,10 +36,14 @@ class LocalServer : public QObject
 public:
     explicit LocalServer(QObject* parent = nullptr);
     ~LocalServer();
+#ifndef Q_OS_WIN
     QSharedPointer<QLocalServer> m_server;
+#endif
     IpcServer m_ipcServer;
     QRemoteObjectHost m_serverNode;
+#ifndef Q_OS_WIN
     bool m_isRemotingEnabled = false;
+#endif
 
     NetworkWatcher m_networkWatcher;
 #ifdef Q_OS_LINUX

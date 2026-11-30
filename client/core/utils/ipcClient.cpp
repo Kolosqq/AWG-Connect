@@ -21,6 +21,19 @@ IpcClient& IpcClient::Instance()
     return ipcClient;
 }
 
+#ifdef Q_OS_WIN
+QString IpcClient::serviceConnectionError()
+{
+    const auto &client = Instance();
+    if (client.m_interface.isNull()) {
+        return QStringLiteral("Client: could not create the service IPC replica");
+    }
+    return QStringLiteral("Client: service IPC unavailable, replica state %1, QtRO error %2")
+            .arg(client.m_interface->state())
+            .arg(client.m_node.lastError());
+}
+#endif
+
 QSharedPointer<IpcInterfaceReplica> IpcClient::Interface()
 {
     QSharedPointer<IpcInterfaceReplica> rep = Instance().m_interface;

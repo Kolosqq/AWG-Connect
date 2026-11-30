@@ -114,7 +114,7 @@ bool VpnConnection::synchronizeAppPolicy(bool restartTunnel)
                 return true;
             },
             [] {
-                Logger::windowsAppPolicyError("Client: service IPC is unavailable or incompatible");
+                Logger::windowsAppPolicyError(IpcClient::serviceConnectionError());
                 return false;
             });
 #else
