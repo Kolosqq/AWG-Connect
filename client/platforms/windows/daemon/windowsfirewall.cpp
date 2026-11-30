@@ -129,7 +129,8 @@ WindowsFirewall* WindowsFirewall::create(QObject* parent) {
   }
   logger.debug() << "Filter engine opened successfully.";
   if (!initSublayer()) {
-    return nullptr;
+      FwpmEngineClose0(engineHandle);
+      return nullptr;
   }
   s_instance = new WindowsFirewall(engineHandle, parent);
   return s_instance;
@@ -142,9 +143,8 @@ WindowsFirewall::WindowsFirewall(HANDLE session, QObject* parent)
 
 WindowsFirewall::~WindowsFirewall() {
   MZ_COUNT_DTOR(WindowsFirewall);
-  if (m_sessionHandle != INVALID_HANDLE_VALUE) {
-    CloseHandle(m_sessionHandle);
-  }
+  s_instance = nullptr;
+  FwpmEngineClose0(m_sessionHandle);
 }
 
 // static
@@ -417,6 +417,7 @@ bool WindowsFirewall::protectSelectedApps(const QStringList &paths, int vpnAdapt
                                               m_selectedAppRules);
     if (status != ERROR_SUCCESS) {
         logger.error() << "Failed to update selected application protection:" << status;
+        Logger::windowsAppPolicyError("Service: WFP app rules returned 0x" + QString::number(status, 16));
     }
     return status == ERROR_SUCCESS;
 }

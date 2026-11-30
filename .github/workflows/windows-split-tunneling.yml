@@ -119,6 +119,8 @@ jobs:
           & deploy/windows/verify-update-msi.ps1 -BuildDirectory deploy/build
       - name: Check MSI service stop and restart
         shell: pwsh
+        env:
+          AMNEZIA_RUN_WFP_TESTS: '1'
         run: deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory deploy/build
       - name: Upload MSI candidate
         uses: actions/upload-artifact@v4

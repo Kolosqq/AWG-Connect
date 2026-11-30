@@ -34,6 +34,11 @@ function Wait-ForService {
     } finally {
         $socket.Dispose()
     }
+    $probe = Join-Path $package.DirectoryName 'portable-tests/test_windows_app_policy.exe'
+    & $probe '--ipc-app-policy-probe'
+    if ($LASTEXITCODE -ne 0) {
+        throw "The installed service IPC app policy probe returned $LASTEXITCODE."
+    }
 }
 
 $installed = $false
@@ -64,4 +69,13 @@ $events = Get-WinEvent -FilterHashtable @{
 if ($events | Where-Object { $_.Properties[0].Value -in $displayName, $serviceName }) {
     throw 'Windows reported an unexpected AWG Connect service termination.'
 }
-Write-Output 'AWG Connect service started, stopped, restarted and uninstalled cleanly.'
+$diagnostics = Get-WinEvent -FilterHashtable @{
+    LogName = 'Application'
+    Id = 106
+    StartTime = $started
+} -ErrorAction SilentlyContinue
+if (!($diagnostics | Where-Object { $_.ProviderName -eq 'AWG Connect' -and
+        $_.Properties[0].Value -like '*Service: invalid app policy' })) {
+    throw 'The app policy failure was not recorded in the Windows Application log.'
+}
+Write-Output 'AWG Connect service applied an app policy over IPC before and after restart, then uninstalled cleanly.'

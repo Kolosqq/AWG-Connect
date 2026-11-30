@@ -33,8 +33,9 @@ static bool isValidIpOrCidr(const QString &value) {
 }
 
 #ifdef Q_OS_WIN
-    #include "../client/platforms/windows/daemon/windowsfirewall.h"
     #include "../client/platforms/windows/daemon/windowsdaemon.h"
+    #include "../client/platforms/windows/daemon/windowsfirewall.h"
+    #include "logger.h"
 #endif
 
 #ifdef Q_OS_LINUX
@@ -456,9 +457,13 @@ bool KillSwitch::enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIn
 #ifdef Q_OS_WIN
 bool KillSwitch::configureAppPolicy(const QJsonObject &policy)
 {
+    const auto fail = [](const char *stage) {
+        Logger::windowsAppPolicyError(QStringLiteral("Service: ") + QString::fromLatin1(stage));
+        return false;
+    };
     if (!policy.value("positive").isBool() || !policy.value("strict").isBool() || !policy.value("soft").isBool()
         || !policy.value("apps").isArray()) {
-        return false;
+        return fail("invalid app policy");
     }
     const bool positive = policy.value("positive").toBool();
     const bool strict = policy.value("strict").toBool();
@@ -466,21 +471,24 @@ bool KillSwitch::configureAppPolicy(const QJsonObject &policy)
     QStringList paths;
     for (const auto &value : policy.value("apps").toArray()) {
         if (!value.isString() || !QDir::isAbsolutePath(value.toString())) {
-            return false;
+            return fail("invalid app path");
         }
         paths.append(value.toString());
     }
     if (m_positiveActive) {
-        return positive == m_positiveMode && paths == m_selectedApps && strict == isStrictKillSwitchEnabled()
-                && soft == m_positiveSoftKillSwitch;
+        if (positive != m_positiveMode || paths != m_selectedApps || strict != isStrictKillSwitchEnabled()
+            || soft != m_positiveSoftKillSwitch) {
+            return fail("active tunnel already has a different app policy");
+        }
+        return true;
     }
     auto firewall = WindowsFirewall::create(this);
     if (!firewall) {
-        return false;
+        return fail("could not initialize Windows filtering");
     }
     const bool hold = positive && m_positiveMode && m_positiveHold && soft;
     if (positive && !firewall->protectSelectedApps(strict || hold ? paths : QStringList { })) {
-        return false;
+        return fail("could not apply selected-app protection");
     }
     QSettings registry("HKEY_LOCAL_MACHINE\\Software\\" + QString(ORGANIZATION_NAME) + "\\" + QString(APPLICATION_NAME),
                        QSettings::NativeFormat);
@@ -492,9 +500,9 @@ bool KillSwitch::configureAppPolicy(const QJsonObject &policy)
     registry.setValue("positiveSplitTunnelEnabled", positive);
     registry.setValue("positiveSplitTunnelApps", paths);
     if (!refresh(strict)) {
-        return false;
+        return fail("could not refresh Kill Switch");
     }
-    return positive || firewall->protectSelectedApps({ });
+    return positive || firewall->protectSelectedApps({ }) || fail("could not clear selected-app protection");
 }
 
 bool KillSwitch::beginPositiveConnection(const QStringList &paths, bool softKillSwitch)

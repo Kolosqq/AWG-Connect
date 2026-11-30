@@ -10,6 +10,13 @@
 #include "core/utils/utilities.h"
 #include "version.h"
 
+#ifdef Q_OS_WIN
+    #include <QCoreApplication>
+    #include <QElapsedTimer>
+    #include <QMutex>
+    #include <windows.h>
+#endif
+
 #ifdef AMNEZIA_DESKTOP
     #include <core/utils/ipcClient.h>
 #endif
@@ -128,6 +135,35 @@ QString Logger::serviceLogsFilePath()
 {
     return systemLogDir() + QDir::separator() + m_serviceLogFileName;
 }
+
+#ifdef Q_OS_WIN
+void Logger::windowsAppPolicyError(const QString &stage)
+{
+    static QMutex lock;
+    static QElapsedTimer lastReport;
+    static QString lastStage;
+    {
+        QMutexLocker locker(&lock);
+        if (lastStage == stage && lastReport.isValid() && lastReport.elapsed() < 5000) {
+            return;
+        }
+        lastStage = stage;
+        lastReport.start();
+    }
+
+    const auto message = QStringLiteral("AWG Connect %1, PID %2, error 106: %3")
+                                 .arg(QStringLiteral(AWG_CONNECT_VERSION))
+                                 .arg(QCoreApplication::applicationPid())
+                                 .arg(stage);
+    qWarning().noquote() << message;
+    if (const HANDLE source = RegisterEventSourceW(nullptr, L"AWG Connect")) {
+        const auto text = message.toStdWString();
+        LPCWSTR strings[] = { text.c_str() };
+        ReportEventW(source, EVENTLOG_WARNING_TYPE, 0, 106, nullptr, 1, 0, strings, nullptr);
+        DeregisterEventSource(source);
+    }
+}
+#endif
 
 void Logger::clearLogs(bool isServiceLogger)
 {

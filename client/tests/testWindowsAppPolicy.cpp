@@ -10,12 +10,16 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QProcess>
+#include <QRemoteObjectNode>
+#include <QScopedPointer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "../../ipc/ipc.h"
 #include "killswitch.h"
 #include "platforms/windows/daemon/windowsfirewall.h"
+#include "rep_ipc_interface_replica.h"
 #include "version.h"
 
 class TestWindowsAppPolicy : public QObject
@@ -67,6 +71,20 @@ private slots:
         QCOMPARE(probe(m_selected), 0);
         QCOMPARE(probe(m_direct), 0);
         m_initialized = true;
+    }
+
+    void closingFirewallRemovesDynamicRules()
+    {
+        {
+            QObject owner;
+            auto firewall = WindowsFirewall::create(&owner);
+            QVERIFY(firewall);
+            QVERIFY(firewall->protectSelectedApps({ m_selected }));
+            QCOMPARE(probe(m_selected), 2);
+            QCOMPARE(probe(m_direct), 0);
+        }
+        QCOMPARE(probe(m_selected), 0);
+        QCOMPARE(probe(m_direct), 0);
     }
 
     void normalAndStrictDisconnects()
@@ -121,6 +139,33 @@ private slots:
 int main(int argc, char **argv)
 {
     QCoreApplication application(argc, argv);
+    if (application.arguments().contains("--ipc-app-policy-probe")) {
+        if (qEnvironmentVariable("GITHUB_ACTIONS") != "true" || qEnvironmentVariable("AMNEZIA_RUN_WFP_TESTS") != "1") {
+            return 2;
+        }
+        QRemoteObjectNode node;
+        if (!node.connectToNode(QUrl("local:" + amnezia::getIpcServiceUrl()))) {
+            return 3;
+        }
+        QScopedPointer<IpcInterfaceReplica> service(node.acquire<IpcInterfaceReplica>());
+        if (service.isNull() || !service->waitForSource(5000) || !service->isReplicaValid()) {
+            return 4;
+        }
+        auto invalid = service->configureAppPolicy({ });
+        if (!invalid.waitForFinished(5000) || invalid.error() != QRemoteObjectPendingCall::NoError
+            || invalid.returnValue()) {
+            return 6;
+        }
+        const auto configure = [&](bool enable) {
+            const QJsonArray apps = enable ? QJsonArray { QCoreApplication::applicationFilePath() } : QJsonArray { };
+            auto reply = service->configureAppPolicy(
+                    { { "positive", enable }, { "strict", enable }, { "soft", enable }, { "apps", apps } });
+            return reply.waitForFinished(5000) && reply.returnValue();
+        };
+        const bool enabled = configure(true);
+        const bool cleared = configure(false);
+        return enabled && cleared ? 0 : 5;
+    }
     if (application.arguments().contains("--connect-probe")) {
         QTcpSocket socket;
         socket.connectToHost("1.1.1.1", 443);

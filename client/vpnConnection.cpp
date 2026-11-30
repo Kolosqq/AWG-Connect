@@ -1,5 +1,9 @@
 #include "vpnConnection.h"
 
+#ifdef Q_OS_WIN
+    #include "logger.h"
+#endif
+
 #include <QDebug>
 #include <QEventLoop>
 #include <QFile>
@@ -99,9 +103,20 @@ bool VpnConnection::synchronizeAppPolicy(bool restartTunnel)
     return IpcClient::withInterface(
             [&policy, restartTunnel](QSharedPointer<IpcInterfaceReplica> iface) {
                 auto reply = restartTunnel ? iface->restartAppPolicy(policy) : iface->configureAppPolicy(policy);
-                return reply.waitForFinished() && reply.returnValue();
+                if (!reply.waitForFinished() || reply.error() != QRemoteObjectPendingCall::NoError) {
+                    Logger::windowsAppPolicyError("Client: did not receive an app policy reply");
+                    return false;
+                }
+                if (!reply.returnValue()) {
+                    Logger::windowsAppPolicyError("Client: service rejected the app policy");
+                    return false;
+                }
+                return true;
             },
-            [] { return false; });
+            [] {
+                Logger::windowsAppPolicyError("Client: service IPC is unavailable or incompatible");
+                return false;
+            });
 #else
     Q_UNUSED(restartTunnel)
     return true;

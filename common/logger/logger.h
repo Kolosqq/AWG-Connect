@@ -28,6 +28,9 @@ public:
     static QString userLogsFilePath();
     static QString serviceLogsFilePath();
     static QString systemLogDir();
+#ifdef Q_OS_WIN
+    static void windowsAppPolicyError(const QString &stage);
+#endif
 
     // compat with Mozilla logger
     Logger(const QString &className)
