@@ -101,6 +101,9 @@ try {
     try {
         Invoke-Installer '/i' 'awg-service-fixture-install.log' $fixture
         if (!$process.HasExited) { throw 'The MSI helper did not retire the legacy PID.' }
+        if (Get-Service -Name 'AWGConnect-MsiUpgrade-*' -ErrorAction SilentlyContinue) {
+            throw 'The fixture left a temporary upgrade service registered.'
+        }
     } catch {
         Get-Content (Join-Path $package.DirectoryName 'awg-service-fixture-install.log') |
             Where-Object { $_ -match 'AWG service cleanup:|CustomAction RetireTunnelProcess|ServiceControl\(|Error 1722|RetireTunnelProcess.*Target=' } |
