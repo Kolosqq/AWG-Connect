@@ -107,6 +107,8 @@ try {
             throw 'The fixture left a temporary upgrade service registered.'
         }
     } catch {
+        Get-WinEvent -FilterHashtable @{LogName='Application';Id=165;StartTime=$started} -ErrorAction SilentlyContinue |
+            Where-Object ProviderName -eq 'AWG MSI Fixture' | ForEach-Object { 'Fixture native: ' + $_.Properties[0].Value }
         Get-Content (Join-Path $package.DirectoryName 'awg-service-fixture-install.log') |
             Where-Object { $_ -match 'AWG service cleanup:|CustomAction RetireTunnelProcess|ServiceControl\(|Error 1722|RetireTunnelProcess.*Target=' } |
             Select-Object -Last 12
