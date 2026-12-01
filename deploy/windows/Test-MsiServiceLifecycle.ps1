@@ -103,7 +103,7 @@ try {
         if (!$process.HasExited) { throw 'The MSI helper did not retire the legacy PID.' }
     } catch {
         Get-Content (Join-Path $package.DirectoryName 'awg-service-fixture-install.log') |
-            Where-Object { $_ -match 'CustomAction RetireTunnelProcess|ServiceControl\(|Error 1722|RetireTunnelProcess.*Target=' } |
+            Where-Object { $_ -match 'AWG service cleanup:|CustomAction RetireTunnelProcess|ServiceControl\(|Error 1722|RetireTunnelProcess.*Target=' } |
             Select-Object -Last 12
         throw
     }

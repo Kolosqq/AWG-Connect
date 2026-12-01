@@ -24,7 +24,7 @@ jobs:
         run: |
           dotnet tool install --global wix --version 4.0.6
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cl /nologo /EHsc /std:c++17 /MT /O2 /Fe:fixture-msi/awg-msi-service-cleanup.exe deploy/windows/stop-legacy-service-processes.cpp advapi32.lib
+          cl /nologo /LD /EHsc /std:c++17 /MT /O2 /Fe:fixture-msi/awg-msi-service-cleanup.dll deploy/windows/stop-legacy-service-processes.cpp advapi32.lib msi.lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           wix build -arch x64 -o fixture-msi/cleanup-fixture.msi deploy/windows/legacy-cleanup-fixture.wxs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

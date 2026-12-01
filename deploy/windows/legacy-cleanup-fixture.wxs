@@ -9,8 +9,9 @@
       </Directory>
     </StandardDirectory>
     <Feature Id="FixtureFeature"><ComponentRef Id="FixtureControl" /></Feature>
-    <Binary Id="CleanupTool" SourceFile="fixture-msi/awg-msi-service-cleanup.exe" />
-    <CustomAction Id="RetireTunnelProcess" BinaryRef="CleanupTool" ExeCommand="&quot;[ProgramFiles64Folder]AmneziaVPN\AmneziaVPN-service.exe&quot;"
+    <Binary Id="CleanupTool" SourceFile="fixture-msi/awg-msi-service-cleanup.dll" />
+    <SetProperty Id="RetireTunnelProcess" Value="[ProgramFiles64Folder]AmneziaVPN\AmneziaVPN-service.exe" Before="RetireTunnelProcess" Sequence="execute" />
+    <CustomAction Id="RetireTunnelProcess" BinaryRef="CleanupTool" DllEntry="AwgStopLegacyServiceProcesses"
                   Execute="deferred" Impersonate="no" Return="check" />
     <InstallExecuteSequence>
       <Custom Action="RetireTunnelProcess" Before="InstallFiles" Condition="NOT Installed" />
