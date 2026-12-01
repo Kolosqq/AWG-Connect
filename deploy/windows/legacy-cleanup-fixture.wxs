@@ -2,7 +2,7 @@
   <Package Name="AWG CI Service Lifecycle Fixture" Manufacturer="AWG Connect" Version="1.0.0" UpgradeCode="e0d7473a-4679-4ee5-bebd-97867544cbd7">
     <StandardDirectory Id="CommonAppDataFolder">
       <Directory Id="Fixture" Name="AWG-106-CI">
-        <Component Id="FixtureControl">
+        <Component Id="FixtureControl" Guid="b548fae0-8cd9-469a-b217-b16b55d3a28f">
           <CreateFolder />
           <ServiceControl Id="LegacyTunnel" Name="AmneziaWGTunnel$AmneziaVPN" Stop="install" Remove="install" Wait="yes" />
         </Component>
