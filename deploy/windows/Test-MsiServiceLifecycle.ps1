@@ -104,6 +104,9 @@ try {
     if ($legacyTunnel -and !$legacyTunnel.HasExited) {
         throw 'A tunnel process from the previous MSI is still alive after the upgrade.'
     }
+    if (Get-Service -Name 'AWGConnect-MsiUpgrade-*' -ErrorAction SilentlyContinue) {
+        throw 'The MSI left a temporary upgrade service registered.'
+    }
     Test-TunnelProcessExit
     Wait-ForService
     if ($PreviousPackage) {

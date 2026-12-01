@@ -9,15 +9,10 @@
                 CloseMessage="yes"
                 EndSessionMessage="yes"
                 RebootPrompt="no" />
-        <Binary Id="AwgStopLegacyServiceProcesses" SourceFile="@_AMNEZIA_MSI_CLEANUP_DLL@" />
-        <SetProperty Id="AwgWaitForLegacyServiceProcesses"
-                Value="[#CM_FP_AmneziaVPN.AmneziaVPN_service.exe]"
-                Before="AwgWaitForLegacyServiceProcesses"
-                Condition="WIX_UPGRADE_DETECTED AND NOT Installed"
-                Sequence="execute" />
+        <Binary Id="AwgStopLegacyServiceProcesses" SourceFile="@_AMNEZIA_MSI_CLEANUP_EXE@" />
         <CustomAction Id="AwgWaitForLegacyServiceProcesses"
                 BinaryRef="AwgStopLegacyServiceProcesses"
-                DllEntry="AwgStopLegacyServiceProcesses"
+                ExeCommand="&quot;[#CM_FP_AmneziaVPN.AmneziaVPN_service.exe]&quot;"
                 Execute="deferred"
                 Impersonate="no"
                 Return="check" />
