@@ -32,8 +32,6 @@ int WindowsDaemonTunnel::run(QStringList& tokens) {
 
   logger.debug() << "Tunnel daemon service is starting";
 
-  QCoreApplication app();
-
   QCoreApplication::setApplicationName("Amnezia VPN Tunnel");
   QCoreApplication::setApplicationVersion(Constants::versionString());
 

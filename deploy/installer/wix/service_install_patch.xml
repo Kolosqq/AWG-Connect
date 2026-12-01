@@ -20,5 +20,11 @@
                 Stop="both"
                 Remove="uninstall"
                 Wait="yes" />
+        <ServiceControl
+                Id="AmneziaTunnelServiceControl"
+                Name="AmneziaWGTunnel$AmneziaVPN"
+                Stop="both"
+                Remove="both"
+                Wait="yes" />
     </CPackWiXFragment>
 </CPackWiXPatch>

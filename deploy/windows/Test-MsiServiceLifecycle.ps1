@@ -6,11 +6,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $serviceName = 'AmneziaVPN-service'
 $displayName = 'AmneziaVPN Service'
+$tunnelServiceName = 'AmneziaWGTunnel$AmneziaVPN'
 $packages = @(Get-ChildItem -LiteralPath $BuildDirectory -Filter 'AWG-Connect_*_windows_x64.msi' -File)
 if ($packages.Count -ne 1) {
     throw 'Expected one AWG Connect MSI.'
 }
-if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
+if (Get-Service -Name $serviceName,$tunnelServiceName -ErrorAction SilentlyContinue) {
     throw 'The MSI service lifecycle test requires an isolated Windows machine without AWG Connect installed.'
 }
 $null = Get-WinEvent -ListLog System
@@ -48,7 +49,39 @@ function Wait-ForService {
     }
 }
 
+function Get-ServiceImage {
+    $service = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+    return $service.PathName.Trim('"')
+}
+
+function Test-TunnelProcessExit {
+    $process = Start-Process -FilePath (Get-ServiceImage) -ArgumentList 'tunneldaemon invalid' -PassThru -WindowStyle Hidden
+    try {
+        if (!$process.WaitForExit(10000) -or $process.ExitCode -ne 1) {
+            throw 'A tunnel invocation must exit with its own error code instead of starting the main IPC server.'
+        }
+    } finally {
+        if (!$process.HasExited) { $process.Kill() }
+        $process.Dispose()
+    }
+}
+
+function Start-LegacyTunnel {
+    # A test-only interface with no peers or default routes.
+    $key = [Convert]::ToBase64String([byte[]](1..32))
+    $configuration = "[Interface]`nPrivateKey = $key`nAddress = 198.18.0.2/32`nTable = off`n"
+    $command = '"{0}" tunneldaemon "{1}"' -f (Get-ServiceImage), $configuration
+    $tunnel = New-Service -Name $tunnelServiceName -BinaryPathName $command -StartupType Manual
+    Start-Service -InputObject $tunnel
+    $tunnel.WaitForStatus('Running', $waitTimeout)
+    $tunnelPid = (Get-CimInstance Win32_Service -Filter "Name='$tunnelServiceName'").ProcessId
+    $process = Get-Process -Id $tunnelPid
+    $null = $process.Handle
+    return $process
+}
+
 $installedPackage = $null
+$legacyTunnel = $null
 try {
     if ($PreviousPackage) {
         $PreviousPackage = (Resolve-Path -LiteralPath $PreviousPackage).Path
@@ -56,9 +89,14 @@ try {
         $installedPackage = $PreviousPackage
         Wait-ForServicePipe
         $previousProcessId = (Get-CimInstance Win32_Service -Filter "Name='$serviceName'").ProcessId
+        $legacyTunnel = Start-LegacyTunnel
     }
     Invoke-Installer '/i' 'awg-service-install.log'
     $installedPackage = $package.FullName
+    if ($legacyTunnel -and !$legacyTunnel.HasExited) {
+        throw 'A tunnel process from the previous MSI is still alive after the upgrade.'
+    }
+    Test-TunnelProcessExit
     Wait-ForService
     if ($PreviousPackage) {
         $processId = (Get-CimInstance Win32_Service -Filter "Name='$serviceName'").ProcessId
@@ -72,6 +110,14 @@ try {
     Start-Service -Name $serviceName
     Wait-ForService
 } finally {
+    if ($legacyTunnel) {
+        if (!$legacyTunnel.HasExited) { $legacyTunnel.Kill() }
+        $legacyTunnel.Dispose()
+    }
+    if (Get-Service -Name $tunnelServiceName -ErrorAction SilentlyContinue) {
+        Stop-Service -Name $tunnelServiceName -ErrorAction SilentlyContinue
+        Remove-Service -Name $tunnelServiceName -ErrorAction SilentlyContinue
+    }
     if ($installedPackage) {
         Invoke-Installer '/x' 'awg-service-uninstall.log' $installedPackage
     } elseif (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {

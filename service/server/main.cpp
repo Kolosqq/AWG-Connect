@@ -1,46 +1,34 @@
+#include <QByteArrayView>
 #include <QDir>
 
-#include "version.h"
+#include "core/utils/utilities.h"
 #include "localserver.h"
 #include "logger.h"
 #include "systemservice.h"
-#include "core/utils/utilities.h"
+#include "version.h"
 
 #ifdef Q_OS_WIN
-#include "platforms/windows/daemon/windowsdaemontunnel.h"
-
-namespace {
-int s_argc = 0;
-char** s_argv = nullptr;
-}  // namespace
-
+    #include "platforms/windows/daemon/windowsdaemontunnel.h"
 #endif
 
-int runApplication(int argc, char** argv)
+int runApplication(int argc, char **argv)
 {
-    QCoreApplication app(argc,argv);
+    QCoreApplication app(argc, argv);
 
 #ifdef Q_OS_WIN
-    if(argc > 2){
-        s_argc = argc;
-        s_argv = argv;
+    if (argc >= 2 && QByteArrayView(argv[1]) == "tunneldaemon") {
         QStringList tokens;
         for (int i = 1; i < argc; ++i) {
             tokens.append(QString(argv[i]));
         }
-
-        if (!tokens.empty() && tokens[0] == "tunneldaemon") {
-            WindowsDaemonTunnel *daemon = new WindowsDaemonTunnel();
-            daemon->run(tokens);
-        }
+        WindowsDaemonTunnel daemon;
+        return daemon.run(tokens);
     }
 #endif
 
     LocalServer localServer;
     return app.exec();
-
 }
-
 
 int main(int argc, char **argv)
 {

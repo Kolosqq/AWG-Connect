@@ -35,5 +35,14 @@ if ((Get-MsiValue "SELECT ``Name`` FROM ``ServiceInstall`` WHERE ``Name`` = 'Amn
 if ((Get-MsiValue "SELECT ``Name`` FROM ``ServiceControl`` WHERE ``Name`` = 'AmneziaVPN-service'") -ne 'AmneziaVPN-service') {
     throw 'MSI service lifecycle control is missing'
 }
+if ((Get-MsiValue "SELECT ``Wait`` FROM ``ServiceControl`` WHERE ``ServiceControl`` = 'AmneziaTunnelServiceControl'") -ne '1') {
+    throw 'MSI must wait for the AWG tunnel service to stop'
+}
+$stopServices = [int](Get-MsiValue "SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action`` = 'StopServices'")
+$cleanup = [int](Get-MsiValue "SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action`` = 'AwgWaitForLegacyServiceProcesses'")
+$files = [int](Get-MsiValue "SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action`` = 'InstallFiles'")
+if ($stopServices -le 0 -or $cleanup -le $stopServices -or $cleanup -ge $files) {
+    throw 'MSI must wait for legacy service processes after StopServices and before InstallFiles'
+}
 if ((Get-MsiValue 'SELECT `Cabinet` FROM `Media`') -notlike '#*') { throw 'Expected an embedded cabinet' }
 Write-Output "Verified MSI version $version, service registration, embedded payload and rollback sequence"
