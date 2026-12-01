@@ -1,10 +1,12 @@
 // clang-format off
 #include <windows.h>
+#include <psapi.h>
 #include <tlhelp32.h>
 // clang-format on
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 namespace
@@ -16,16 +18,6 @@ namespace
     constexpr wchar_t serviceImageName[] = L"AmneziaVPN-service.exe";
     constexpr wchar_t servicePrefix[] = L"AWGConnect-MsiUpgrade-";
     const wchar_t *s_installedImage = nullptr;
-
-    void trace(const std::wstring &message)
-    {
-        const HANDLE source = RegisterEventSourceW(nullptr, L"AWG MSI Fixture");
-        if (source) {
-            LPCWSTR values[] = { message.c_str() };
-            ReportEventW(source, EVENTLOG_INFORMATION_TYPE, 0, 165, nullptr, 1, 0, values, nullptr);
-            DeregisterEventSource(source);
-        }
-    }
 
     bool samePath(const wchar_t *left, const wchar_t *right)
     {
@@ -56,6 +48,34 @@ namespace
                 && IsWellKnownSid(reinterpret_cast<TOKEN_USER *>(buffer)->User.Sid, WinLocalSystemSid);
     }
 
+    bool isInstalledImage(HANDLE process, DWORD pid, const wchar_t *installedImage)
+    {
+        const auto path = imagePath(process);
+        if (samePath(path.c_str(), installedImage)) {
+            return true;
+        }
+        // MSI can move a running image into its rollback directory. The loader retains the original path.
+        constexpr std::wstring_view rollbackDirectory = L"\\Config.Msi\\";
+        if (path.size() <= 2 + rollbackDirectory.size() + 4 || path[1] != L':'
+            || path.find_last_of(L'\\') != 1 + rollbackDirectory.size()
+            || CompareStringOrdinal(path.data() + 2, static_cast<int>(rollbackDirectory.size()),
+                                    rollbackDirectory.data(), static_cast<int>(rollbackDirectory.size()), TRUE)
+                    != CSTR_EQUAL
+            || !samePath(path.c_str() + path.size() - 4, L".rbf")) {
+            return false;
+        }
+        const Handle modules(OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid), CloseHandle);
+        HMODULE module = nullptr;
+        DWORD bytes = 0;
+        if (!modules || !K32EnumProcessModulesEx(modules.get(), &module, sizeof(module), &bytes, LIST_MODULES_ALL)
+            || bytes < sizeof(module)) {
+            return false;
+        }
+        wchar_t originalPath[32768];
+        const DWORD length = K32GetModuleFileNameExW(modules.get(), module, originalPath, ARRAYSIZE(originalPath));
+        return length != 0 && length < ARRAYSIZE(originalPath) && samePath(originalPath, installedImage);
+    }
+
     bool isServiceManager(DWORD pid, const std::wstring &systemServiceManager)
     {
         const Handle parent(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid), CloseHandle);
@@ -64,8 +84,6 @@ namespace
 
     DWORD stopLegacyServiceProcesses(const wchar_t *installedImage)
     {
-        trace(std::wstring(L"requested image: ") + installedImage + L" caller SID System=" +
-              std::to_wstring(isSystemProcess(GetCurrentProcess())));
         wchar_t systemDirectory[MAX_PATH];
         const UINT length = GetSystemDirectoryW(systemDirectory, MAX_PATH);
         if (length == 0 || length >= MAX_PATH) {
@@ -83,11 +101,6 @@ namespace
             return GetLastError();
         }
         do {
-            if (samePath(entry.szExeFile, serviceImageName)) {
-                trace(L"candidate " + std::to_wstring(entry.th32ProcessID) + L" parent " +
-                      std::to_wstring(entry.th32ParentProcessID) + L" known parent " +
-                      std::to_wstring(isServiceManager(entry.th32ParentProcessID, serviceManager)));
-            }
             if (!samePath(entry.szExeFile, serviceImageName)
                 || !isServiceManager(entry.th32ParentProcessID, serviceManager)) {
                 continue;
@@ -101,15 +114,11 @@ namespace
                 }
                 return 0x10000 | error;
             }
-            const auto actualImage = imagePath(process.get());
-            trace(L"candidate " + std::to_wstring(pid) + L" reported image [" + actualImage +
-                  L"] System=" + std::to_wstring(isSystemProcess(process.get())));
-            if (!samePath(imagePath(process.get()).c_str(), installedImage) || !isSystemProcess(process.get())) {
+            if (!isSystemProcess(process.get()) || !isInstalledImage(process.get(), pid, installedImage)) {
                 continue;
             }
             // SCM can report Stopped before the legacy tunnel process exits.
             const DWORD wait = WaitForSingleObject(process.get(), 3000);
-            trace(L"candidate " + std::to_wstring(pid) + L" wait=" + std::to_wstring(wait));
             if (wait == WAIT_OBJECT_0) {
                 continue;
             }
@@ -148,7 +157,6 @@ namespace
         SetServiceStatus(service, &status);
 
         const DWORD result = stopLegacyServiceProcesses(s_installedImage);
-        trace(L"service completed with " + std::to_wstring(result));
         status.dwCurrentState = SERVICE_STOPPED;
         if (result != ERROR_SUCCESS) {
             status.dwWin32ExitCode = ERROR_SERVICE_SPECIFIC_ERROR;
