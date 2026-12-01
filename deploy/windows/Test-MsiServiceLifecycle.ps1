@@ -71,9 +71,17 @@ function Start-LegacyTunnel {
     $key = [Convert]::ToBase64String([byte[]](1..32))
     $configuration = "[Interface]`nPrivateKey = $key`nAddress = 198.18.0.2/32`nTable = off`n"
     $command = '"{0}" tunneldaemon "{1}"' -f (Get-ServiceImage), $configuration
-    $tunnel = New-Service -Name $tunnelServiceName -BinaryPathName $command -StartupType Manual
-    Start-Service -InputObject $tunnel
-    $tunnel.WaitForStatus('Running', $waitTimeout)
+    $sc = Join-Path $env:SystemRoot 'System32/sc.exe'
+    New-Service -Name $tunnelServiceName -DisplayName 'Amnezia VPN (tunnel)' -BinaryPathName $command -StartupType Manual -DependsOn 'Nsi','TcpIp' | Out-Null
+    $sidOutput = & $sc sidtype $tunnelServiceName unrestricted
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not set the legacy test service SID type: $($sidOutput -join ' ')"
+    }
+    $startOutput = & $sc start $tunnelServiceName
+    if ($LASTEXITCODE -ne 0) {
+        throw "The legacy tunnel test service could not start: $($startOutput -join ' ')"
+    }
+    (Get-Service -Name $tunnelServiceName).WaitForStatus('Running', $waitTimeout)
     $tunnelPid = (Get-CimInstance Win32_Service -Filter "Name='$tunnelServiceName'").ProcessId
     $process = Get-Process -Id $tunnelPid
     $null = $process.Handle
