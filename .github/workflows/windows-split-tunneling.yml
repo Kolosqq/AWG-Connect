@@ -10,6 +10,9 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
       - uses: actions/download-artifact@v4
         with:
           name: windows-update-msi
@@ -18,4 +21,7 @@ jobs:
           path: fixture-msi
       - name: Verify the isolated 1.1.10 tunnel fixture
         shell: pwsh
-        run: deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory fixture-msi
+        run: |
+          cl /nologo /EHsc /std:c++17 /MT /O2 /Fe:fixture-msi/awg-msi-service-cleanup.exe deploy/windows/stop-legacy-service-processes.cpp advapi32.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory fixture-msi

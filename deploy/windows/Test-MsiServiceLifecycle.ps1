@@ -94,9 +94,23 @@ try {
     Wait-ForServicePipe
     $process = Start-LegacyTunnel
     'Legacy tunnel started under SCM, PID ' + $process.Id
+    $serviceImage = Get-ServiceImage
+    $main = Get-Service -Name $serviceName
+    Stop-Service -InputObject $main
+    $main.WaitForStatus('Stopped', $waitTimeout)
+    $sc = Join-Path $env:SystemRoot 'System32/sc.exe'
+    & $sc stop $tunnelServiceName
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stop the test tunnel service.' }
+    (Get-Service -Name $tunnelServiceName).WaitForStatus('Stopped', $waitTimeout)
+    if ($process.HasExited) { throw 'Test did not retain the legacy tunnel process after SCM stop.' }
+    & (Join-Path $package.DirectoryName 'awg-msi-service-cleanup.exe') $serviceImage
+    if ($LASTEXITCODE -ne 0 -or !$process.HasExited) {
+        throw "The MSI cleanup helper did not retire the legacy tunnel PID (exit $LASTEXITCODE)."
+    }
+    'MSI cleanup helper retired the legacy tunnel PID.'
 } finally {
     if ($process) {
-        $process.Kill()
+        if (!$process.HasExited) { $process.Kill() }
         $process.Dispose()
     }
     if (Get-Service -Name $tunnelServiceName -ErrorAction SilentlyContinue) {
