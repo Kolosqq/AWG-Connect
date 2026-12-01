@@ -94,13 +94,15 @@ try {
     Wait-ForServicePipe
     $process = Start-LegacyTunnel
     'Legacy tunnel started under SCM, PID ' + $process.Id
-    $main = Get-Service -Name $serviceName
-    Stop-Service -InputObject $main
-    $main.WaitForStatus('Stopped', $waitTimeout)
     $fixture = Join-Path $package.DirectoryName 'cleanup-fixture.msi'
     try {
         Invoke-Installer '/i' 'awg-service-fixture-install.log' $fixture
-        if (!$process.HasExited) { throw 'The MSI helper did not retire the legacy PID.' }
+        if (!$process.HasExited) {
+            $row = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.Id)"
+            Write-Host "Legacy PID name=$($row.Name) image=$($row.ExecutablePath) parent=$($row.ParentProcessId) tunnel=$($row.CommandLine -match 'tunneldaemon')"
+            Write-Host "Legacy PID .NET path=$((Get-Process -Id $process.Id).Path)"
+            throw 'The MSI helper did not retire the legacy PID.'
+        }
         if (Get-Service -Name 'AWGConnect-MsiUpgrade-*' -ErrorAction SilentlyContinue) {
             throw 'The fixture left a temporary upgrade service registered.'
         }

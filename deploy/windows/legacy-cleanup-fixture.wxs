@@ -1,5 +1,6 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="AWG CI Service Lifecycle Fixture" Manufacturer="AWG Connect" Version="1.0.0" UpgradeCode="e0d7473a-4679-4ee5-bebd-97867544cbd7">
+  <Package Name="AWG CI Service Lifecycle Fixture" Manufacturer="AWG Connect" Version="1.1.11" UpgradeCode="A7E8403F-F7E7-46BB-A631-6D5518DB7C05">
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="Unexpected newer test product." />
     <StandardDirectory Id="CommonAppDataFolder">
       <Directory Id="Fixture" Name="AWG-106-CI">
         <Component Id="FixtureControl" Guid="b548fae0-8cd9-469a-b217-b16b55d3a28f">
