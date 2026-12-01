@@ -1,15 +1,21 @@
 // clang-format off
 #include <windows.h>
-#include <msiquery.h>
 #include <tlhelp32.h>
 // clang-format on
 
 #include <memory>
 #include <string>
+#include <type_traits>
 
 namespace
 {
     using Handle = std::unique_ptr<void, decltype(&CloseHandle)>;
+    using ScHandle = std::unique_ptr<std::remove_pointer_t<SC_HANDLE>, decltype(&CloseServiceHandle)>;
+    using TemporaryService = std::unique_ptr<std::remove_pointer_t<SC_HANDLE>, decltype(&DeleteService)>;
+
+    constexpr wchar_t serviceImageName[] = L"AmneziaVPN-service.exe";
+    constexpr wchar_t servicePrefix[] = L"AWGConnect-MsiUpgrade-";
+    const wchar_t *s_installedImage = nullptr;
 
     bool samePath(const wchar_t *left, const wchar_t *right)
     {
@@ -46,80 +52,26 @@ namespace
         return parent && samePath(imagePath(parent.get()).c_str(), systemServiceManager.c_str());
     }
 
-    class ProcessAccessPrivilege
-    {
-    public:
-        ProcessAccessPrivilege()
-        {
-            HANDLE token = nullptr;
-            LUID privilege { };
-            if (!LookupPrivilegeValueW(nullptr, L"SeDebugPrivilege", &privilege)
-                || !OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
-                status = GetLastError();
-                return;
-            }
-            m_token.reset(token);
-            TOKEN_PRIVILEGES requested { };
-            requested.PrivilegeCount = 1;
-            requested.Privileges[0].Luid = privilege;
-            requested.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-            DWORD size = 0;
-            m_restore = AdjustTokenPrivileges(token, FALSE, &requested, sizeof(m_previous), &m_previous, &size);
-            status = GetLastError();
-        }
-
-        ~ProcessAccessPrivilege()
-        {
-            if (m_restore) {
-                AdjustTokenPrivileges(m_token.get(), FALSE, &m_previous, 0, nullptr, nullptr);
-            }
-        }
-
-        DWORD status = ERROR_SUCCESS;
-
-    private:
-        Handle m_token { nullptr, CloseHandle };
-        TOKEN_PRIVILEGES m_previous { };
-        bool m_restore = false;
-    };
-
-    UINT report(MSIHANDLE installer, const wchar_t *operation, DWORD pid, DWORD status)
-    {
-        const MSIHANDLE record = MsiCreateRecord(3);
-        if (record) {
-            MsiRecordSetStringW(record, 0, L"AWG service cleanup: [1], PID [2], status [3]");
-            MsiRecordSetStringW(record, 1, operation);
-            MsiRecordSetInteger(record, 2, static_cast<int>(pid));
-            MsiRecordSetInteger(record, 3, static_cast<int>(status));
-            MsiProcessMessage(installer, INSTALLMESSAGE_INFO, record);
-            MsiCloseHandle(record);
-        }
-        return status == ERROR_SUCCESS ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
-    }
-
-    UINT stopLegacyServiceProcesses(MSIHANDLE installer, const wchar_t *installedImage)
+    DWORD stopLegacyServiceProcesses(const wchar_t *installedImage)
     {
         wchar_t systemDirectory[MAX_PATH];
         const UINT length = GetSystemDirectoryW(systemDirectory, MAX_PATH);
         if (length == 0 || length >= MAX_PATH) {
-            return report(installer, L"find Windows service manager", 0, ERROR_BAD_PATHNAME);
+            return ERROR_BAD_PATHNAME;
         }
         const std::wstring serviceManager = std::wstring(systemDirectory, length) + L"\\services.exe";
-        const ProcessAccessPrivilege access;
-        report(installer, isSystemProcess(GetCurrentProcess()) ? L"LocalSystem privilege" : L"installer privilege",
-               GetCurrentProcessId(), access.status);
         const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if (snapshot == INVALID_HANDLE_VALUE) {
-            return report(installer, L"snapshot processes", 0, GetLastError());
+            return GetLastError();
         }
         const Handle snapshotHandle(snapshot, CloseHandle);
         PROCESSENTRY32W entry { };
         entry.dwSize = sizeof(entry);
         if (!Process32FirstW(snapshot, &entry)) {
-            return report(installer, L"enumerate processes", 0, GetLastError());
+            return GetLastError();
         }
         do {
-            if (!samePath(entry.szExeFile, L"AmneziaVPN-service.exe")
+            if (!samePath(entry.szExeFile, serviceImageName)
                 || !isServiceManager(entry.th32ParentProcessID, serviceManager)) {
                 continue;
             }
@@ -130,7 +82,7 @@ namespace
                 if (error == ERROR_INVALID_PARAMETER) {
                     continue;
                 }
-                return report(installer, L"open process for inspection", pid, error);
+                return 0x10000 | error;
             }
             if (!samePath(imagePath(process.get()).c_str(), installedImage) || !isSystemProcess(process.get())) {
                 continue;
@@ -141,7 +93,7 @@ namespace
                 continue;
             }
             if (wait != WAIT_TIMEOUT) {
-                return report(installer, L"wait for process", pid, GetLastError());
+                return 0x20000 | GetLastError();
             }
             const Handle termination(OpenProcess(PROCESS_TERMINATE, FALSE, pid), CloseHandle);
             DWORD terminateError = ERROR_SUCCESS;
@@ -149,26 +101,90 @@ namespace
                 terminateError = GetLastError();
             }
             if (terminateError != ERROR_SUCCESS && WaitForSingleObject(process.get(), 0) != WAIT_OBJECT_0) {
-                return report(installer, L"terminate legacy process", pid, terminateError);
+                return 0x30000 | terminateError;
             }
             if (WaitForSingleObject(process.get(), 5000) != WAIT_OBJECT_0) {
-                return report(installer, L"wait for terminated process", pid, ERROR_TIMEOUT);
+                return ERROR_TIMEOUT;
             }
-            report(installer, L"legacy process retired", pid, ERROR_SUCCESS);
         } while (Process32NextW(snapshot, &entry));
         const DWORD status = GetLastError();
-        return status == ERROR_NO_MORE_FILES ? ERROR_SUCCESS : report(installer, L"enumerate processes", 0, status);
+        return status == ERROR_NO_MORE_FILES ? ERROR_SUCCESS : status;
+    }
+
+    void WINAPI ignoreControls(DWORD)
+    {
+    }
+
+    void WINAPI serviceMain(DWORD, wchar_t **arguments)
+    {
+        const auto service = RegisterServiceCtrlHandlerW(arguments[0], ignoreControls);
+        if (!service) {
+            return;
+        }
+        SERVICE_STATUS status { };
+        status.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+        status.dwCurrentState = SERVICE_RUNNING;
+        SetServiceStatus(service, &status);
+
+        const DWORD result = stopLegacyServiceProcesses(s_installedImage);
+        status.dwCurrentState = SERVICE_STOPPED;
+        if (result != ERROR_SUCCESS) {
+            status.dwWin32ExitCode = ERROR_SERVICE_SPECIFIC_ERROR;
+            status.dwServiceSpecificExitCode = result;
+        }
+        SetServiceStatus(service, &status);
+    }
+
+    DWORD runFromInstaller(const wchar_t *installedImage)
+    {
+        const auto executable = imagePath(GetCurrentProcess());
+        if (executable.empty()) {
+            return ERROR_BAD_PATHNAME;
+        }
+        const ScHandle manager(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE), CloseServiceHandle);
+        if (!manager) {
+            return 0x40000 | GetLastError();
+        }
+        const std::wstring name = servicePrefix + std::to_wstring(GetCurrentProcessId());
+        const std::wstring command = L"\"" + executable + L"\" --service " + name + L" \"" + installedImage + L"\"";
+        // The temporary service uses its own token, rather than the restricted MSI service token.
+        const ScHandle service(CreateServiceW(manager.get(), name.c_str(), name.c_str(),
+                                              SERVICE_START | SERVICE_QUERY_STATUS | DELETE, SERVICE_WIN32_OWN_PROCESS,
+                                              SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL, command.c_str(), nullptr,
+                                              nullptr, nullptr, nullptr, nullptr),
+                               CloseServiceHandle);
+        if (!service) {
+            return 0x50000 | GetLastError();
+        }
+        const TemporaryService remove(service.get(), DeleteService);
+        if (!StartServiceW(service.get(), 0, nullptr)) {
+            return 0x60000 | GetLastError();
+        }
+        const auto start = GetTickCount64();
+        do {
+            SERVICE_STATUS status { };
+            if (!QueryServiceStatus(service.get(), &status)) {
+                return 0x70000 | GetLastError();
+            }
+            if (status.dwCurrentState == SERVICE_STOPPED) {
+                return status.dwWin32ExitCode == ERROR_SERVICE_SPECIFIC_ERROR ? status.dwServiceSpecificExitCode
+                                                                              : status.dwWin32ExitCode;
+            }
+            Sleep(100);
+        } while (GetTickCount64() - start < 25000);
+        return ERROR_TIMEOUT;
     }
 }
 
-extern "C" __declspec(dllexport) UINT WINAPI AwgStopLegacyServiceProcesses(MSIHANDLE installer)
+int wmain(int argc, wchar_t **argv)
 {
-    wchar_t installedImage[32768];
-    DWORD length = ARRAYSIZE(installedImage);
-    const UINT status = MsiGetPropertyW(installer, L"CustomActionData", installedImage, &length);
-    if (status != ERROR_SUCCESS || length == 0) {
-        return report(installer, L"read the installed image location", 0,
-                      status == ERROR_SUCCESS ? ERROR_BAD_PATHNAME : status);
+    if (argc == 4 && samePath(argv[1], L"--service")) {
+        s_installedImage = argv[3];
+        SERVICE_TABLE_ENTRYW entries[] { { argv[2], serviceMain }, { nullptr, nullptr } };
+        return StartServiceCtrlDispatcherW(entries) ? ERROR_SUCCESS : GetLastError();
     }
-    return stopLegacyServiceProcesses(installer, installedImage);
+    if (argc != 2 || !*argv[1] || wcschr(argv[1], L'"')) {
+        return ERROR_INVALID_PARAMETER;
+    }
+    return runFromInstaller(argv[1]);
 }

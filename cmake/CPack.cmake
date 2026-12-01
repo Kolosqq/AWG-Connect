@@ -42,20 +42,18 @@ set(CPACK_WIX_PRODUCT_ICON          ${CMAKE_SOURCE_DIR}/client/images/app.ico)
 set(CPACK_WIX_CUSTOM_XMLNS          "util=http://wixtoolset.org/schemas/v4/wxs/util")
 set(_AMNEZIA_WIX_PATCH_SERVICE      ${CMAKE_SOURCE_DIR}/deploy/installer/wix/service_install_patch.xml)
 if(WIN32)
-    add_library(awg-msi-service-cleanup MODULE ${CMAKE_SOURCE_DIR}/deploy/windows/stop-legacy-service-processes.cpp)
+    add_executable(awg-msi-service-cleanup ${CMAKE_SOURCE_DIR}/deploy/windows/stop-legacy-service-processes.cpp)
     set(_AMNEZIA_MSI_TOOLS_DIR "${CMAKE_BINARY_DIR}/installer-tools")
     set_target_properties(awg-msi-service-cleanup PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "$<1:${_AMNEZIA_MSI_TOOLS_DIR}>"
-        LIBRARY_OUTPUT_DIRECTORY "$<1:${_AMNEZIA_MSI_TOOLS_DIR}>"
-        PREFIX ""
         MSVC_RUNTIME_LIBRARY "MultiThreaded"
     )
-    target_link_libraries(awg-msi-service-cleanup PRIVATE advapi32 msi)
+    target_link_libraries(awg-msi-service-cleanup PRIVATE advapi32)
     if(MINGW)
-        target_link_options(awg-msi-service-cleanup PRIVATE -static)
+        target_link_options(awg-msi-service-cleanup PRIVATE -municode -static)
     endif()
     add_dependencies(AmneziaVPN-service awg-msi-service-cleanup)
-    set(_AMNEZIA_MSI_CLEANUP_DLL "${_AMNEZIA_MSI_TOOLS_DIR}/awg-msi-service-cleanup.dll")
+    set(_AMNEZIA_MSI_CLEANUP_EXE "${_AMNEZIA_MSI_TOOLS_DIR}/awg-msi-service-cleanup.exe")
     set(_AMNEZIA_WIX_PATCH_CLOSE_APP "${CMAKE_BINARY_DIR}/close_client_patch.xml")
     configure_file(${CMAKE_SOURCE_DIR}/deploy/installer/wix/close_client_patch.xml "${_AMNEZIA_WIX_PATCH_CLOSE_APP}" @ONLY)
 endif()
