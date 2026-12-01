@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: windows-split-${{ github.ref }}
@@ -117,11 +118,23 @@ jobs:
           cpack --config deploy/build/CPackConfig.cmake -G WIX -C Release -B deploy/build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & deploy/windows/verify-update-msi.ps1 -BuildDirectory deploy/build
-      - name: Check MSI service stop and restart
+      - name: Download the diagnostic 1.1.10 MSI
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-update-msi
+          github-token: ${{ github.token }}
+          run-id: 46447837407
+          path: previous-msi
+      - name: Upgrade from 1.1.10 with an active tunnel service
         shell: pwsh
         env:
           AMNEZIA_RUN_WFP_TESTS: '1'
-        run: deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory deploy/build
+        run: |
+          $previous = 'previous-msi/AWG-Connect_1.1.10_windows_x64.msi'
+          if ((Get-FileHash -LiteralPath $previous).Hash -ne 'c0192ed8841a1b7248c47bf9e09f011dbd08b0393a2b242fa21c0fba3a581614') {
+            throw 'The baseline must match the diagnostic 1.1.10 installed on the affected machine.'
+          }
+          deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory deploy/build -PreviousPackage $previous
       - name: Upload MSI candidate
         uses: actions/upload-artifact@v4
         with:
@@ -136,6 +149,7 @@ jobs:
           path: |
             deploy/build/client/tests/Testing/Temporary/LastTest.log
             deploy/build/awg-service-install.log
+            deploy/build/awg-service-previous-install.log
             deploy/build/awg-service-uninstall.log
           retention-days: 7
       - name: Upload portable regression tests
