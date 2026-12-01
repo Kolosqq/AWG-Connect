@@ -1,10 +1,12 @@
 // clang-format off
 #include <windows.h>
+#include <psapi.h>
 #include <tlhelp32.h>
 // clang-format on
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 namespace
@@ -46,6 +48,34 @@ namespace
                 && IsWellKnownSid(reinterpret_cast<TOKEN_USER *>(buffer)->User.Sid, WinLocalSystemSid);
     }
 
+    bool isInstalledImage(HANDLE process, DWORD pid, const wchar_t *installedImage)
+    {
+        const auto path = imagePath(process);
+        if (samePath(path.c_str(), installedImage)) {
+            return true;
+        }
+        // MSI can move a running image into its rollback directory. The loader retains the original path.
+        constexpr std::wstring_view rollbackDirectory = L"\\Config.Msi\\";
+        if (path.size() <= 2 + rollbackDirectory.size() + 4 || path[1] != L':'
+            || path.find_last_of(L'\\') != 1 + rollbackDirectory.size()
+            || CompareStringOrdinal(path.data() + 2, static_cast<int>(rollbackDirectory.size()),
+                                    rollbackDirectory.data(), static_cast<int>(rollbackDirectory.size()), TRUE)
+                    != CSTR_EQUAL
+            || !samePath(path.c_str() + path.size() - 4, L".rbf")) {
+            return false;
+        }
+        const Handle modules(OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid), CloseHandle);
+        HMODULE module = nullptr;
+        DWORD bytes = 0;
+        if (!modules || !K32EnumProcessModulesEx(modules.get(), &module, sizeof(module), &bytes, LIST_MODULES_ALL)
+            || bytes < sizeof(module)) {
+            return false;
+        }
+        wchar_t originalPath[32768];
+        const DWORD length = K32GetModuleFileNameExW(modules.get(), module, originalPath, ARRAYSIZE(originalPath));
+        return length != 0 && length < ARRAYSIZE(originalPath) && samePath(originalPath, installedImage);
+    }
+
     bool isServiceManager(DWORD pid, const std::wstring &systemServiceManager)
     {
         const Handle parent(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid), CloseHandle);
@@ -84,7 +114,7 @@ namespace
                 }
                 return 0x10000 | error;
             }
-            if (!samePath(imagePath(process.get()).c_str(), installedImage) || !isSystemProcess(process.get())) {
+            if (!isSystemProcess(process.get()) || !isInstalledImage(process.get(), pid, installedImage)) {
                 continue;
             }
             // SCM can report Stopped before the legacy tunnel process exits.
