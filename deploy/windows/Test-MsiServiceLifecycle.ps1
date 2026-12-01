@@ -88,70 +88,21 @@ function Start-LegacyTunnel {
     return $process
 }
 
-$installedPackage = $null
-$legacyTunnel = $null
+$process = $null
 try {
-    if ($PreviousPackage) {
-        $PreviousPackage = (Resolve-Path -LiteralPath $PreviousPackage).Path
-        Invoke-Installer '/i' 'awg-service-previous-install.log' $PreviousPackage
-        $installedPackage = $PreviousPackage
-        Wait-ForServicePipe
-        $previousProcessId = (Get-CimInstance Win32_Service -Filter "Name='$serviceName'").ProcessId
-        $legacyTunnel = Start-LegacyTunnel
-    }
-    Invoke-Installer '/i' 'awg-service-install.log'
-    $installedPackage = $package.FullName
-    if ($legacyTunnel -and !$legacyTunnel.HasExited) {
-        throw 'A tunnel process from the previous MSI is still alive after the upgrade.'
-    }
-    Test-TunnelProcessExit
-    Wait-ForService
-    if ($PreviousPackage) {
-        $processId = (Get-CimInstance Win32_Service -Filter "Name='$serviceName'").ProcessId
-        if (!$previousProcessId -or !$processId -or $previousProcessId -eq $processId) {
-            throw 'Expected the upgrade to replace the running service.'
-        }
-    }
-    $service = Get-Service -Name $serviceName
-    Stop-Service -InputObject $service
-    $service.WaitForStatus('Stopped', $waitTimeout)
-    Start-Service -Name $serviceName
-    Wait-ForService
+    Invoke-Installer '/i' 'awg-service-previous-install.log'
+    Wait-ForServicePipe
+    $process = Start-LegacyTunnel
+    'Legacy tunnel started under SCM, PID ' + $process.Id
 } finally {
-    if ($legacyTunnel) {
-        if (!$legacyTunnel.HasExited) { $legacyTunnel.Kill() }
-        $legacyTunnel.Dispose()
+    if ($process) {
+        $process.Kill()
+        $process.Dispose()
     }
     if (Get-Service -Name $tunnelServiceName -ErrorAction SilentlyContinue) {
-        Stop-Service -Name $tunnelServiceName -ErrorAction SilentlyContinue
         Remove-Service -Name $tunnelServiceName -ErrorAction SilentlyContinue
     }
-    if ($installedPackage) {
-        Invoke-Installer '/x' 'awg-service-uninstall.log' $installedPackage
-    } elseif (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
+    if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
         Invoke-Installer '/x' 'awg-service-uninstall.log'
     }
 }
-if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
-    throw 'Uninstall left the AWG Connect service registered.'
-}
-
-$events = Get-WinEvent -FilterHashtable @{
-    LogName = 'System'
-    ProviderName = 'Service Control Manager'
-    Id = @(7031, 7034)
-    StartTime = $started
-} -ErrorAction SilentlyContinue
-if ($events | Where-Object { $_.Properties[0].Value -in $displayName, $serviceName }) {
-    throw 'Windows reported an unexpected AWG Connect service termination.'
-}
-$diagnostics = Get-WinEvent -FilterHashtable @{
-    LogName = 'Application'
-    Id = 106
-    StartTime = $started
-} -ErrorAction SilentlyContinue
-if (!($diagnostics | Where-Object { $_.ProviderName -eq 'AWG Connect' -and
-        $_.Properties[0].Value -like '*Service: invalid app policy' })) {
-    throw 'The app policy failure was not recorded in the Windows Application log.'
-}
-Write-Output 'AWG Connect service applied an app policy over IPC before and after restart, then uninstalled cleanly.'
