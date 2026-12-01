@@ -1,0 +1,19 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="AWG CI Service Lifecycle Fixture" Manufacturer="AWG Connect" Version="1.0.0" UpgradeCode="e0d7473a-4679-4ee5-bebd-97867544cbd7">
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="Fixture" Name="AWG-106-CI">
+        <Component Id="FixtureControl">
+          <CreateFolder />
+          <ServiceControl Id="LegacyTunnel" Name="AmneziaWGTunnel$AmneziaVPN" Stop="install" Remove="install" Wait="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="FixtureFeature"><ComponentRef Id="FixtureControl" /></Feature>
+    <Binary Id="CleanupTool" SourceFile="fixture-msi/awg-msi-service-cleanup.exe" />
+    <CustomAction Id="RetireTunnelProcess" BinaryRef="CleanupTool" ExeCommand="&quot;[ProgramFiles64Folder]AmneziaVPN\AmneziaVPN-service.exe&quot;"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="RetireTunnelProcess" Before="InstallFiles" Condition="NOT Installed" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>
