@@ -44,6 +44,22 @@ namespace
         const Handle parent(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid), CloseHandle);
         return parent && samePath(imagePath(parent.get()).c_str(), systemServiceManager.c_str());
     }
+
+    void enableProcessAccessPrivilege()
+    {
+        HANDLE token = nullptr;
+        LUID privilege { };
+        if (!LookupPrivilegeValueW(nullptr, L"SeDebugPrivilege", &privilege)
+            || !OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &token)) {
+            return;
+        }
+        const Handle tokenHandle(token, CloseHandle);
+        TOKEN_PRIVILEGES privileges { };
+        privileges.PrivilegeCount = 1;
+        privileges.Privileges[0].Luid = privilege;
+        privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        AdjustTokenPrivileges(token, FALSE, &privileges, 0, nullptr, nullptr);
+    }
 }
 
 int wmain(int argc, wchar_t **argv)
@@ -58,6 +74,7 @@ int wmain(int argc, wchar_t **argv)
         return ERROR_BAD_PATHNAME;
     }
     const std::wstring serviceManager = std::wstring(systemDirectory, length) + L"\\services.exe";
+    enableProcessAccessPrivilege();
     const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) {
         return GetLastError();
@@ -73,25 +90,33 @@ int wmain(int argc, wchar_t **argv)
             || !isServiceManager(entry.th32ParentProcessID, serviceManager)) {
             continue;
         }
-        const Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE, FALSE,
-                                         entry.th32ProcessID),
+        const Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, entry.th32ProcessID),
                              CloseHandle);
         if (!process) {
-            if (GetLastError() == ERROR_INVALID_PARAMETER) {
+            const DWORD error = GetLastError();
+            if (error == ERROR_INVALID_PARAMETER) {
                 continue;
             }
-            return GetLastError();
+            return static_cast<int>(0x10000 | error);
         }
         if (!samePath(imagePath(process.get()).c_str(), installedImage) || !isSystemProcess(process.get())) {
             continue;
         }
         // SCM can report Stopped before the legacy tunnel process exits.
-        if (WaitForSingleObject(process.get(), 3000) == WAIT_OBJECT_0) {
+        const DWORD wait = WaitForSingleObject(process.get(), 3000);
+        if (wait == WAIT_OBJECT_0) {
             continue;
         }
-        if (!TerminateProcess(process.get(), ERROR_PROCESS_ABORTED)
-            && WaitForSingleObject(process.get(), 0) != WAIT_OBJECT_0) {
-            return ERROR_PROCESS_ABORTED;
+        if (wait != WAIT_TIMEOUT) {
+            return static_cast<int>(0x20000 | GetLastError());
+        }
+        const Handle termination(OpenProcess(PROCESS_TERMINATE, FALSE, entry.th32ProcessID), CloseHandle);
+        DWORD terminateError = ERROR_SUCCESS;
+        if (!termination || !TerminateProcess(termination.get(), ERROR_PROCESS_ABORTED)) {
+            terminateError = GetLastError();
+        }
+        if (terminateError != ERROR_SUCCESS && WaitForSingleObject(process.get(), 0) != WAIT_OBJECT_0) {
+            return static_cast<int>(0x30000 | terminateError);
         }
         if (WaitForSingleObject(process.get(), 5000) != WAIT_OBJECT_0) {
             return ERROR_TIMEOUT;
