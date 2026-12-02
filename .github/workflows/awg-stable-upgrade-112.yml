@@ -1,0 +1,57 @@
+name: AWG stable MSI transition check
+on:
+  push:
+    branches: [codex/check-stable-upgrade-112]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upgrade:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      AMNEZIA_RUN_WFP_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify candidate build identity
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = gh api repos/Kolosqq/AWG-Connect/actions/runs/46956026675 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.head_sha -ne '342bfb4f4f427e248706dc9791d73721e4c1a9a4' -or $run.conclusion -ne 'success') {
+            throw 'Expected the verified exact-SHA 1.1.12 build.'
+          }
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-update-msi
+          github-token: ${{ github.token }}
+          run-id: 46956026675
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-portable-regression-tests
+          github-token: ${{ github.token }}
+          run-id: 46956026675
+          path: candidate/portable-tests
+      - name: Upgrade from the public MSI 1.1.11 with a running tunnel
+        shell: pwsh
+        run: |
+          $previous = 'AWG-Connect_1.1.11_windows_x64.msi'
+          Invoke-WebRequest -Uri "https://github.com/Kolosqq/AWG-Connect/releases/download/v1.1.11/$previous" -OutFile $previous -TimeoutSec 90
+          if ((Get-FileHash -LiteralPath $previous).Hash -ne 'b479c10d870c57407fcc58de15f93ee042127fe7e0329d39a1599eaebd57ac6c') {
+            throw 'The public baseline MSI hash did not match.'
+          }
+          $settings = 'HKCU:\Software\AmneziaVPN.ORG\AmneziaVPN\Conf'
+          New-Item -Path $settings -Force | Out-Null
+          New-ItemProperty -Path $settings -Name appsRouteMode -Value 1 -PropertyType DWord -Force | Out-Null
+          deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory candidate -PreviousPackage $previous
+          if ((Get-ItemPropertyValue -Path $settings -Name appsRouteMode) -ne 1) {
+            throw 'Upgrade did not preserve the selected application route mode.'
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stable-upgrade-logs
+          path: candidate/*.log
+          retention-days: 7
