@@ -740,6 +740,14 @@ void VpnConnection::reconnectToVpn() {
     setConnectionState(Vpn::ConnectionState::Reconnecting);
 
     m_vpnProtocol->stop();
+#ifdef Q_OS_WIN
+    if (auto wireguard = qobject_cast<WireguardProtocol *>(m_vpnProtocol.data());
+        wireguard && m_vpnConfiguration.contains(configKey::appPackageRefreshId)) {
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        m_vpnConfiguration.insert(configKey::appPackageRefreshId, id);
+        wireguard->setAppPackageSelection(m_vpnConfiguration.value(configKey::splitTunnelApps).toArray(), id);
+    }
+#endif
     if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
         setConnectionState(Vpn::ConnectionState::Error);
         emit vpnProtocolError(err);
