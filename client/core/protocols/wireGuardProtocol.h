@@ -22,6 +22,9 @@ public:
     ErrorCode start() override;
     void stop() override;
     void stopManually();
+#ifdef Q_OS_WIN
+    void setAppPackageSelection(const QJsonArray &paths, const QString &refreshId);
+#endif
     void markServiceStopped()
     {
         guardStop();

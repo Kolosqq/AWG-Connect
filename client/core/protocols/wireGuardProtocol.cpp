@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QProcess>
 #include <QTcpSocket>
 #include <QThread>
@@ -67,6 +68,14 @@ void WireguardProtocol::stopManually()
         m_impl->deactivateManually();
     }
 }
+
+#ifdef Q_OS_WIN
+void WireguardProtocol::setAppPackageSelection(const QJsonArray &paths, const QString &refreshId)
+{
+    m_rawConfig.insert(configKey::splitTunnelApps, paths);
+    m_rawConfig.insert(configKey::appPackageRefreshId, refreshId);
+}
+#endif
 
 ErrorCode WireguardProtocol::startMzImpl()
 {
