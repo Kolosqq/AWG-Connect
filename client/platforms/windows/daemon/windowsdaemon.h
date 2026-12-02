@@ -26,6 +26,7 @@ class WindowsDaemon final : public Daemon {
   bool activate(const InterfaceConfig &config) override;
   bool deactivate(bool emitSignals = true) override;
   bool deactivateManually() override;
+  bool addUpdatedAppPackageFolders(const QString &connectionId, const QStringList &folders);
 
   void prepareActivation(const InterfaceConfig& config, int inetAdapterIndex = 0) override;
   void activateSplitTunnel(const InterfaceConfig& config, int vpnAdapterIndex = 0) override;
@@ -38,6 +39,7 @@ class WindowsDaemon final : public Daemon {
  private:
   void monitorBackendFailure();
   void refreshAppSelection();
+  bool applyAppSelection(const QStringList &executables, InterfaceConfig &config);
 
   private:
   enum State {

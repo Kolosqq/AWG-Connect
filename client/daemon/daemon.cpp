@@ -395,6 +395,9 @@ bool Daemon::parseConfig(const QJsonObject& obj, InterfaceConfig& config) {
       return false;
   }
   config.m_positiveSplitTunnel = positiveSplitTunnel.toBool();
+#ifdef Q_OS_WIN
+  config.m_appPackageRefreshId = obj.value("appPackageRefreshId").toString();
+#endif
 #ifndef Q_OS_WIN
   if (config.m_positiveSplitTunnel) {
       return false;

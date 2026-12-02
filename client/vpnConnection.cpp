@@ -2,6 +2,10 @@
 
 #ifdef Q_OS_WIN
     #include "logger.h"
+    #include "platforms/windows/codexPackageFolders.h"
+    #include <QFutureWatcher>
+    #include <QUuid>
+    #include <QtConcurrent/QtConcurrentRun>
 #endif
 
 #include <QDebug>
@@ -48,6 +52,10 @@ VpnConnection::VpnConnection(SecureServersRepository* serversRepository, SecureA
       m_checkTimer(this),
       m_connectionState(Vpn::ConnectionState::Disconnected)
 {
+#ifdef Q_OS_WIN
+    m_packageRefreshTimer.setInterval(3000);
+    connect(&m_packageRefreshTimer, &QTimer::timeout, this, &VpnConnection::refreshWindowsPackageFolders);
+#endif
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     m_checkTimer.setInterval(1000);
     connect(IosController::Instance(), &IosController::connectionStateChanged, this, &VpnConnection::setConnectionState);
@@ -133,6 +141,65 @@ void VpnConnection::refreshStrictAppPolicy()
     }
 #endif
 }
+
+#ifdef Q_OS_WIN
+void VpnConnection::refreshWindowsPackageFolders()
+{
+    if (m_packageRefreshPending || m_connectionState != Vpn::Connected) {
+        return;
+    }
+    const auto id = m_vpnConfiguration.value(configKey::appPackageRefreshId).toString();
+    if (id.isEmpty()) {
+        return;
+    }
+
+    m_packageRefreshPending = true;
+    const auto inventory = new QFutureWatcher<QStringList>(this);
+    connect(inventory, &QFutureWatcherBase::finished, this, [this, inventory, id] {
+        auto folders = inventory->result();
+        inventory->deleteLater();
+        m_packageRefreshPending = false;
+        if (m_connectionState != Vpn::Connected
+            || m_vpnConfiguration.value(configKey::appPackageRefreshId).toString() != id) {
+            return;
+        }
+        auto configured = m_vpnConfiguration.value(configKey::splitTunnelApps).toArray();
+        for (const auto &path : configured) {
+            folders.removeIf([&path](const QString &folder) {
+                return folder.compare(path.toString(), Qt::CaseInsensitive) == 0;
+            });
+        }
+        if (folders.isEmpty()) {
+            return;
+        }
+        const auto service = IpcClient::readyInterface();
+        if (!service) {
+            return;
+        }
+        const auto reply = new QRemoteObjectPendingCallWatcher(service->addUpdatedAppPackageFolders(id, folders), this);
+        m_packageRefreshPending = true;
+        connect(reply, &QRemoteObjectPendingCallWatcher::finished, this, [this, reply, id, configured, folders]() mutable {
+            reply->deleteLater();
+            m_packageRefreshPending = false;
+            if (m_connectionState != Vpn::Connected
+                || m_vpnConfiguration.value(configKey::appPackageRefreshId).toString() != id) {
+                return;
+            }
+            if (reply->error() != QRemoteObjectPendingCall::NoError || !reply->returnValue().toBool()) {
+                qWarning() << "Could not refresh the selected Windows packages for the active tunnel";
+                return;
+            }
+            for (const auto &folder : folders) {
+                configured.append(folder);
+            }
+            m_vpnConfiguration.insert(configKey::splitTunnelApps, configured);
+        });
+    });
+    inventory->setFuture(QtConcurrent::run([families = m_followedPackageFamilies, preset = m_followCodexPreset] {
+        return windowsAppPackages::folders(families, preset);
+    }));
+}
+#endif
 
 void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
 {
@@ -581,11 +648,25 @@ void VpnConnection::appendSplitTunnelingConfig()
 
     amnezia::AppsRouteMode appsRouteMode = amnezia::AppsRouteMode::VpnAllApps;
     QJsonArray appsJsonArray;
+#ifdef Q_OS_WIN
+    m_followedPackageFamilies.clear();
+    m_followCodexPreset = false;
+    m_vpnConfiguration.remove(configKey::appPackageRefreshId);
+#endif
     if (m_appSettingsRepository->isAppsSplitTunnelingEnabled()) {
         appsRouteMode = m_appSettingsRepository->appsRouteMode();
 
 #ifdef Q_OS_WIN
         appsJsonArray = QJsonArray::fromStringList(m_appSettingsRepository->windowsVpnAppPaths(appsRouteMode));
+        if (appsRouteMode != AppsRouteMode::VpnAllApps) {
+            m_followedPackageFamilies = m_appSettingsRepository->windowsPackageFamilies(appsRouteMode);
+            m_followCodexPreset = appsRouteMode == AppsRouteMode::VpnOnlyForwardApps
+                    && m_appSettingsRepository->isChatGptCodexPresetEnabled();
+            if (!m_followedPackageFamilies.isEmpty() || m_followCodexPreset) {
+                m_vpnConfiguration.insert(configKey::appPackageRefreshId,
+                                          QUuid::createUuid().toString(QUuid::WithoutBraces));
+            }
+        }
 #else
         const auto apps = m_appSettingsRepository->vpnApps(appsRouteMode);
         for (const auto &app : apps) {
@@ -716,5 +797,15 @@ void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
         return;
 
     m_connectionState = state;
+#ifdef Q_OS_WIN
+    if (state == Vpn::Connected && qobject_cast<WireguardProtocol *>(m_vpnProtocol.data())
+        && m_vpnConfiguration.contains(configKey::appPackageRefreshId)) {
+        if (!m_packageRefreshTimer.isActive()) {
+            m_packageRefreshTimer.start();
+        }
+    } else {
+        m_packageRefreshTimer.stop();
+    }
+#endif
     emit connectionStateChanged(state);
 }

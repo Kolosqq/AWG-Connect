@@ -20,7 +20,7 @@
 #include "xray.h"
 
 #ifdef Q_OS_WIN
-    #include "daemon/daemon.h"
+    #include "platforms/windows/daemon/windowsdaemon.h"
     #include "tapcontroller_win.h"
 #endif
 
@@ -321,6 +321,18 @@ bool IpcServer::prepareForUpdate()
 #ifdef Q_OS_WIN
     return Daemon::instance()->deactivateManually();
 #else
+    return false;
+#endif
+}
+
+bool IpcServer::addUpdatedAppPackageFolders(const QString &connectionId, const QStringList &folders)
+{
+#ifdef Q_OS_WIN
+    auto *daemon = static_cast<WindowsDaemon *>(Daemon::instance());
+    return daemon && daemon->addUpdatedAppPackageFolders(connectionId, folders);
+#else
+    Q_UNUSED(connectionId)
+    Q_UNUSED(folders)
     return false;
 #endif
 }

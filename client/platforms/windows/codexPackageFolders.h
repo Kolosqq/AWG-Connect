@@ -9,7 +9,6 @@
 
 namespace codexPackageFolders
 {
-    QStringList presetFolders();
     QStringList registeredFolders();
     QVector<amnezia::InstalledAppInfo> currentSelection(const QVector<amnezia::InstalledAppInfo> &saved,
                                                         const std::function<QStringList()> &lookup = registeredFolders);
@@ -25,6 +24,6 @@ namespace windowsAppPackages
     };
 
     QList<Package> installed();
-    QStringList folders(const QStringList &families);
-    QStringList folders(const QStringList &families, const QList<Package> &packages);
+    QStringList folders(const QStringList &families, bool includeCodexPreset = false);
+    QStringList folders(const QStringList &families, const QList<Package> &packages, bool includeCodexPreset = false);
 }

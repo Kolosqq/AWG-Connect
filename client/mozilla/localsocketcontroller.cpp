@@ -268,6 +268,7 @@ void LocalSocketController::activate(const QJsonObject &rawConfig) {
     json.insert("vpnDisabledApps", splitTunnelApps);
 #ifdef Q_OS_WIN
   json.insert("positiveSplitTunnel", appSplitTunnelType == amnezia::AppsRouteMode::VpnOnlyForwardApps);
+  json.insert("appPackageRefreshId", rawConfig.value(amnezia::configKey::appPackageRefreshId));
 #endif
 
   json.insert("allowedDnsServers", allowedDns);

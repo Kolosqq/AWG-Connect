@@ -24,6 +24,7 @@ public:
     bool configureAppPolicy(const QJsonObject &policy);
     bool beginPositiveConnection(const QStringList &paths, bool softKillSwitch);
     bool allowPositiveInterface(int interfaceIndex);
+    bool protectNewAppPackageFolders(const QStringList &folders);
     bool endPositiveConnection(bool manual);
 #endif
 

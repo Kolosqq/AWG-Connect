@@ -150,6 +150,7 @@ namespace amnezia
 
         constexpr QLatin1String splitTunnelApps("splitTunnelApps");
         constexpr QLatin1String appSplitTunnelType("appSplitTunnelType");
+        constexpr QLatin1String appPackageRefreshId("appPackageRefreshId");
 
         constexpr QLatin1String allowedDnsServers("allowedDnsServers");
 

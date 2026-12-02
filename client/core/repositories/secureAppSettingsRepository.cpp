@@ -308,10 +308,8 @@ QStringList SecureAppSettingsRepository::windowsVpnAppPaths(AppsRouteMode mode) 
     for (const auto &app : vpnApps(mode)) {
         paths.append(appSelection::localPath(app.appPath.isEmpty() ? app.packageName : app.appPath));
     }
-    auto folders = windowsAppPackages::folders(windowsPackageFamilies(mode));
-    if (mode == AppsRouteMode::VpnOnlyForwardApps && isChatGptCodexPresetEnabled()) {
-        folders.append(codexPackageFolders::presetFolders());
-    }
+    const auto folders = windowsAppPackages::folders(
+            windowsPackageFamilies(mode), mode == AppsRouteMode::VpnOnlyForwardApps && isChatGptCodexPresetEnabled());
     for (const auto &folder : folders) {
         if (!paths.contains(folder, Qt::CaseInsensitive)) {
             paths.append(folder);

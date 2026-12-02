@@ -543,4 +543,29 @@ bool KillSwitch::endPositiveConnection(bool manual)
     m_positiveInterface = 0;
     return disableKillSwitch();
 }
+
+bool KillSwitch::protectNewAppPackageFolders(const QStringList &folders)
+{
+    if (!m_positiveActive || m_positiveInterface <= 0) {
+        return false;
+    }
+    QStringList paths = m_selectedApps;
+    for (const auto &folder : folders) {
+        if (!paths.contains(folder, Qt::CaseInsensitive)) {
+            paths.append(folder);
+        }
+    }
+    if (paths == m_selectedApps) {
+        return true;
+    }
+    auto firewall = WindowsFirewall::create(this);
+    if (!firewall || !firewall->protectSelectedApps(paths, m_positiveInterface)) {
+        return false;
+    }
+    m_selectedApps = paths;
+    QSettings registry("HKEY_LOCAL_MACHINE\\Software\\" + QString(ORGANIZATION_NAME) + "\\" + QString(APPLICATION_NAME),
+                       QSettings::NativeFormat);
+    registry.setValue("positiveSplitTunnelApps", paths);
+    return true;
+}
 #endif

@@ -131,7 +131,29 @@ private slots:
                                                                  "Example",
                                                                  differentPublisher } };
         QCOMPARE(windowsAppPackages::folders(saved, afterUpdate), QStringList { newFolder });
-        QVERIFY(windowsAppPackages::folders(saved, { }).isEmpty());
+        QVERIFY(windowsAppPackages::folders(saved, { }, false).isEmpty());
+    }
+
+    void tracksOnlySelectedWindowsPackagesAndEnabledPreset()
+    {
+        const QString root = "C:/Program Files/WindowsApps/";
+        const QString codex = root + "OpenAI.Codex_26.1123.12889.0_x64__2p2nqsd0c76g0/";
+        const QString runtime = root + "OpenAI.CodexPrimaryRuntime.v26-1201-1055-0_26.1201.1055.0_x64__3k8sg7r9htsxt/";
+        const QString selected = root + "Example.Reader_2.0.0.0_x64__123456789abcd/";
+        const QString other = root + "Example.Player_2.0.0.0_x64__123456789abcd/";
+        const QString wrongPublisher = root + "OpenAI.Codex_26.1123.12889.0_x64__aaaaaaaaaaaaa/";
+        const QList<windowsAppPackages::Package> inventory {
+            { "OpenAI.Codex_2p2nqsd0c76g0", "ChatGPT", codex },
+            { "OpenAI.CodexPrimaryRuntime.v26-1201-1055-0_3k8sg7r9htsxt", "Runtime", runtime },
+            { "Example.Reader_123456789abcd", "Reader", selected },
+            { "Example.Player_123456789abcd", "Player", other },
+            { "OpenAI.Codex_aaaaaaaaaaaaa", "Other publisher", wrongPublisher },
+        };
+        const QStringList families { "example.reader_123456789abcd" };
+        QCOMPARE(windowsAppPackages::folders(families, inventory, false), QStringList { selected });
+        QCOMPARE(windowsAppPackages::folders(families, inventory, true), (QStringList { selected, codex, runtime }));
+        QCOMPARE(windowsAppPackages::folders({ }, inventory, true), (QStringList { codex, runtime }));
+        QVERIFY(windowsAppPackages::folders({ }, inventory, false).isEmpty());
     }
 #endif
 
@@ -220,6 +242,7 @@ private slots:
         raw.insert("appSplitTunnelType", int(amnezia::AppsRouteMode::VpnOnlyForwardApps));
         const QJsonArray apps { folder ? "example/" : "example.exe" };
         raw.insert("splitTunnelApps", apps);
+        raw.insert("appPackageRefreshId", "package-refresh-test");
         controller.activate(raw);
         QVERIFY(!controller.m_pendingPositiveActivation.isEmpty());
         QJsonObject status { { "type", "status" }, { "connected", false } };
@@ -235,6 +258,7 @@ private slots:
             QCOMPARE(activation.value("type").toString(), QString("activate"));
             QVERIFY(activation.value("positiveSplitTunnel").toBool());
             QCOMPARE(activation.value("vpnDisabledApps").toArray(), apps);
+            QCOMPARE(activation.value("appPackageRefreshId").toString(), QString("package-refresh-test"));
             QCOMPARE(failed.count(), 0);
         } else {
             QTRY_COMPARE(failed.count(), 1);
@@ -273,8 +297,10 @@ private slots:
         config.m_positiveSplitTunnel = true;
         InterfaceConfig parsed;
 #ifdef Q_OS_WIN
+        config.m_appPackageRefreshId = "package-refresh-test";
         QVERIFY(Daemon::parseConfig(config.toJson(), parsed));
         QVERIFY(parsed.m_positiveSplitTunnel);
+        QCOMPARE(parsed.m_appPackageRefreshId, config.m_appPackageRefreshId);
         QVERIFY(parsed.m_vpnDisabledApps.isEmpty());
 #else
         QVERIFY(!Daemon::parseConfig(config.toJson(), parsed));

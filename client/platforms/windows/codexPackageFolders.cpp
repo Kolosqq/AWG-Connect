@@ -22,7 +22,7 @@
 
 namespace
 {
-    template<typename Visitor> void visitRegisteredPackages(Visitor visit)
+    template<typename Visitor> void visitRegisteredPackages(Visitor visit, const QStringList &families = { })
     {
         const HRESULT initialized = RoInitialize(RO_INIT_MULTITHREADED);
         if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) {
@@ -35,11 +35,24 @@ namespace
         });
         try {
             const winrt::Windows::Management::Deployment::PackageManager manager;
-            for (const auto &package : manager.FindPackagesForUser(L"")) {
+            const auto visitPackages = [&](const auto &packages) {
+                for (const auto &package : packages) {
+                    try {
+                        visit(package);
+                    } catch (const winrt::hresult_error &) {
+                        // A package can be removed while Windows enumerates it.
+                    }
+                }
+            };
+            if (families.isEmpty()) {
+                visitPackages(manager.FindPackagesForUser(L""));
+                return;
+            }
+            for (const auto &family : families) {
                 try {
-                    visit(package);
+                    visitPackages(manager.FindPackagesForUser(L"", winrt::hstring(family.toStdWString())));
                 } catch (const winrt::hresult_error &) {
-                    // A package can be removed while Windows enumerates it.
+                    // A lookup can fail while a package is being replaced.
                 }
             }
         } catch (const winrt::hresult_error &) {
@@ -72,20 +85,13 @@ namespace
         const QString name = match.captured(2).section(".v", 0, 0, QString::SectionCaseInsensitiveSeps);
         return (match.captured(1) + name + '_' + match.captured(3) + '_' + match.captured(4)).toCaseFolded();
     }
-}
-
-QStringList codexPackageFolders::presetFolders()
-{
-    QStringList folders;
-    for (const auto &folder : registeredFolders()) {
+    bool isCodexPresetFolder(const QString &folder)
+    {
         const QString key = familyKey(folder);
         const QString identity = key.mid(key.lastIndexOf('/') + 1);
-        if ((identity.startsWith("openai.codex_") && identity.endsWith("_2p2nqsd0c76g0"))
-            || (identity.startsWith("openai.codexprimaryruntime_") && identity.endsWith("_3k8sg7r9htsxt"))) {
-            folders.append(folder);
-        }
+        return (identity.startsWith("openai.codex_") && identity.endsWith("_2p2nqsd0c76g0"))
+                || (identity.startsWith("openai.codexprimaryruntime_") && identity.endsWith("_3k8sg7r9htsxt"));
     }
-    return folders;
 }
 
 QStringList codexPackageFolders::registeredFolders()
@@ -137,26 +143,32 @@ QList<windowsAppPackages::Package> windowsAppPackages::installed()
     return packages;
 }
 
-QStringList windowsAppPackages::folders(const QStringList &families)
+QStringList windowsAppPackages::folders(const QStringList &families, bool includeCodexPreset)
 {
-    if (families.isEmpty()) {
+    if (families.isEmpty() && !includeCodexPreset) {
         return { };
     }
     QList<Package> packages;
-    visitRegisteredPackages([&](const auto &package) {
-        const QString family = QString::fromWCharArray(package.Id().FamilyName().c_str());
-        if (families.contains(family, Qt::CaseInsensitive)) {
-            packages.append({ family, { }, packageFolder(package) });
-        }
-    });
-    return folders(families, packages);
+    visitRegisteredPackages(
+            [&](const auto &package) {
+                const QString family = QString::fromWCharArray(package.Id().FamilyName().c_str());
+                if (families.contains(family, Qt::CaseInsensitive)
+                    || (includeCodexPreset && family.startsWith("OpenAI.Codex", Qt::CaseInsensitive))) {
+                    packages.append({ family, { }, packageFolder(package) });
+                }
+            },
+            includeCodexPreset ? QStringList { } : families);
+    return folders(families, packages, includeCodexPreset);
 }
 
-QStringList windowsAppPackages::folders(const QStringList &families, const QList<Package> &packages)
+QStringList windowsAppPackages::folders(const QStringList &families, const QList<Package> &packages,
+                                        bool includeCodexPreset)
 {
     QStringList paths;
     for (const auto &package : packages) {
-        if (!package.folder.isEmpty() && families.contains(package.family, Qt::CaseInsensitive)
+        if (!package.folder.isEmpty()
+            && (families.contains(package.family, Qt::CaseInsensitive)
+                || (includeCodexPreset && isCodexPresetFolder(package.folder)))
             && !paths.contains(package.folder, Qt::CaseInsensitive)) {
             paths.append(package.folder);
         }

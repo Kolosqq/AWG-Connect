@@ -75,6 +75,13 @@ protected:
 
 private:
     bool synchronizeAppPolicy(bool restartTunnel = false);
+#ifdef Q_OS_WIN
+    void refreshWindowsPackageFolders();
+    QTimer m_packageRefreshTimer;
+    QStringList m_followedPackageFamilies;
+    bool m_followCodexPreset = false;
+    bool m_packageRefreshPending = false;
+#endif
     SecureServersRepository* m_serversRepository;
     SecureAppSettingsRepository* m_appSettingsRepository;
 

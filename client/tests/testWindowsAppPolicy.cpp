@@ -120,6 +120,29 @@ private slots:
         QCOMPARE(probe(m_selected), 0);
     }
 
+    void protectsUpdatedPackageDuringAndAfterTunnel()
+    {
+        const auto folder = m_directory.filePath("updated-package") + '/';
+        QVERIFY(QDir().mkpath(folder));
+        const auto updated = folder + "client.exe";
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), updated));
+        auto guard = KillSwitch::instance();
+        QVERIFY(guard->configureAppPolicy(policy(true, false)));
+        QVERIFY(!guard->protectNewAppPackageFolders({ folder }));
+        QVERIFY(guard->beginPositiveConnection({ m_selected }, true));
+        DWORD interfaceIndex = 0;
+        QVERIFY(GetBestInterface(0x01010101, &interfaceIndex) == NO_ERROR);
+        QVERIFY(guard->allowPositiveInterface(interfaceIndex));
+        QVERIFY(guard->protectNewAppPackageFolders({ folder }));
+        QCOMPARE(probe(updated), 0);
+        QVERIFY(guard->endPositiveConnection(false));
+        QCOMPARE(probe(m_selected), 2);
+        QCOMPARE(probe(updated), 2);
+        QCOMPARE(probe(m_direct), 0);
+        QVERIFY(guard->endPositiveConnection(true));
+        QCOMPARE(probe(updated), 0);
+    }
+
     void cleanupTestCase()
     {
         if (!m_initialized) {
@@ -155,6 +178,10 @@ int main(int argc, char **argv)
         if (!invalid.waitForFinished(5000) || invalid.error() != QRemoteObjectPendingCall::NoError
             || invalid.returnValue()) {
             return 6;
+        }
+        auto stale = service->addUpdatedAppPackageFolders("expired-connection", { });
+        if (!stale.waitForFinished(5000) || stale.error() != QRemoteObjectPendingCall::NoError || stale.returnValue()) {
+            return 7;
         }
         const auto configure = [&](bool enable) {
             const QJsonArray apps = enable ? QJsonArray { QCoreApplication::applicationFilePath() } : QJsonArray { };

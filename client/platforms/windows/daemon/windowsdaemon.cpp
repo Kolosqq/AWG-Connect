@@ -8,6 +8,8 @@
 #include <qassert.h>
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -119,21 +121,66 @@ void WindowsDaemon::refreshAppSelection()
     }
     const auto selection = appSelection::resolve(m_appSelection);
     auto &config = m_connections.begin().value().m_config;
-    if (selection.error.isEmpty() && selection.executables == config.m_vpnDisabledApps) {
-        return;
-    }
-    if (!selection.error.isEmpty() || !m_splitTunnelManager) {
+    if (!selection.error.isEmpty() || !applyAppSelection(selection.executables, config)) {
         monitorBackendFailure();
-        return;
     }
-    if (selection.executables.isEmpty()) {
+}
+
+bool WindowsDaemon::addUpdatedAppPackageFolders(const QString &connectionId, const QStringList &folders)
+{
+    if (connectionId.isEmpty() || m_connections.isEmpty()) {
+        return false;
+    }
+    auto &config = m_connections.begin().value().m_config;
+    if (config.m_appPackageRefreshId != connectionId) {
+        return false;
+    }
+
+    QStringList paths = m_appSelection;
+    for (const auto &folder : folders) {
+        const QFileInfo package(QDir::cleanPath(folder));
+        if (!folder.endsWith('/') || !package.isAbsolute()
+            || package.dir().dirName().compare("WindowsApps", Qt::CaseInsensitive) != 0) {
+            return false;
+        }
+        if (!paths.contains(folder, Qt::CaseInsensitive)) {
+            paths.append(folder);
+        }
+    }
+    if (paths == m_appSelection) {
+        return true;
+    }
+
+    const auto selection = appSelection::resolve(paths);
+    if (!selection.error.isEmpty()
+        || (config.m_positiveSplitTunnel && !KillSwitch::instance()->protectNewAppPackageFolders(folders))
+        || !applyAppSelection(selection.executables, config)) {
+        return false;
+    }
+    m_appSelection = paths;
+    if (!m_appSelectionTimer.isActive()) {
+        m_appSelectionTimer.start();
+    }
+    return true;
+}
+
+bool WindowsDaemon::applyAppSelection(const QStringList &executables, InterfaceConfig &config)
+{
+    if (executables == config.m_vpnDisabledApps) {
+        return true;
+    }
+    if (!m_splitTunnelManager) {
+        return false;
+    }
+    if (executables.isEmpty()) {
         m_splitTunnelManager->stop();
-    } else if (!m_splitTunnelManager->start(m_inetAdapterIndex, 0, config.m_positiveSplitTunnel)
-               || !m_splitTunnelManager->excludeApps(selection.executables, true) || !m_splitTunnelManager->isRunning()) {
-        monitorBackendFailure();
-        return;
+    } else if ((!m_splitTunnelManager->isRunning()
+                && !m_splitTunnelManager->start(m_inetAdapterIndex, 0, config.m_positiveSplitTunnel))
+               || !m_splitTunnelManager->excludeApps(executables, true) || !m_splitTunnelManager->isRunning()) {
+        return false;
     }
-    config.m_vpnDisabledApps = selection.executables;
+    config.m_vpnDisabledApps = executables;
+    return true;
 }
 
 void WindowsDaemon::prepareActivation(const InterfaceConfig& config, int inetAdapterIndex) {

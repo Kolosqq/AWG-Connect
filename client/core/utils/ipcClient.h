@@ -19,6 +19,7 @@ public:
     static QSharedPointer<IpcProcessInterfaceReplica> CreatePrivilegedProcess();
 #ifdef Q_OS_WIN
     static QString serviceConnectionError();
+    static QSharedPointer<IpcInterfaceReplica> readyInterface();
 #endif
 
     template <typename Func>

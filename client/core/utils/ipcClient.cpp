@@ -32,6 +32,12 @@ QString IpcClient::serviceConnectionError()
             .arg(client.m_interface->state())
             .arg(client.m_node.lastError());
 }
+
+QSharedPointer<IpcInterfaceReplica> IpcClient::readyInterface()
+{
+    const auto replica = Instance().m_interface;
+    return replica && replica->isReplicaValid() ? replica : nullptr;
+}
 #endif
 
 QSharedPointer<IpcInterfaceReplica> IpcClient::Interface()

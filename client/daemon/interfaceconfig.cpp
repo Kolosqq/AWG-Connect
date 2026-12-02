@@ -65,6 +65,11 @@ QJsonObject InterfaceConfig::toJson() const {
   }
   json.insert("vpnDisabledApps", disabledApps);
   json.insert("positiveSplitTunnel", m_positiveSplitTunnel);
+#ifdef Q_OS_WIN
+  if (!m_appPackageRefreshId.isEmpty()) {
+      json.insert("appPackageRefreshId", m_appPackageRefreshId);
+  }
+#endif
 
   return json;
 }
