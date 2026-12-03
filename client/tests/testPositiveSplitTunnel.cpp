@@ -17,7 +17,11 @@
 #include "mozilla/localsocketcontroller.h"
 
 #ifdef Q_OS_WIN
+    #include <QScopeGuard>
+    #include <QThread>
+
     #include "platforms/windows/codexPackageFolders.h"
+    #include "vpnConnection.h"
 #endif
 
 class ConfigOnlyDaemon : public Daemon
@@ -87,6 +91,28 @@ private slots:
     }
 
 #ifdef Q_OS_WIN
+    void packageRefreshTimerRunsOnConnectionThread()
+    {
+        QThread worker;
+        auto *connection = new VpnConnection(nullptr, nullptr);
+        auto *timer = &connection->m_packageRefreshTimer;
+        timer->setSingleShot(true);
+        bool timedOut = false;
+        QObject observer;
+        connect(timer, &QTimer::timeout, &observer, [&timedOut] { timedOut = true; }, Qt::QueuedConnection);
+        connect(&worker, &QThread::finished, connection, &QObject::deleteLater);
+        connection->moveToThread(&worker);
+        worker.start();
+        const auto cleanup = qScopeGuard([&worker] {
+            worker.quit();
+            worker.wait();
+        });
+
+        QCOMPARE(timer->thread(), &worker);
+        QVERIFY(QMetaObject::invokeMethod(connection, [timer] { timer->start(1); }, Qt::QueuedConnection));
+        QTRY_VERIFY(timedOut);
+    }
+
     void followsSelectedCodexPackagesAcrossUpdates()
     {
         const QString root = "Q:/Program Files/WindowsApps/";

@@ -76,6 +76,7 @@ protected:
 private:
     bool synchronizeAppPolicy(bool restartTunnel = false);
 #ifdef Q_OS_WIN
+    friend class TestPositiveSplitTunnel;
     void refreshWindowsPackageFolders();
     QTimer m_packageRefreshTimer;
     QStringList m_followedPackageFamilies;
