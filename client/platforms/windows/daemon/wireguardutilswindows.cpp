@@ -52,7 +52,10 @@ WireguardUtilsWindows::~WireguardUtilsWindows() {
 }
 
 QList<WireguardUtils::PeerStatus> WireguardUtilsWindows::getPeerStatus() {
-  QString reply = m_tunnel.uapiCommand("get=1");
+  const QString reply = m_tunnel.uapiCommand("get=1");
+  if (reply != "errno=0" && !reply.endsWith("\nerrno=0")) {
+    return {};
+  }
   PeerStatus status;
   QList<PeerStatus> peerList;
   for (const QString& line : reply.split('\n')) {
@@ -232,8 +235,10 @@ bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
     m_routeMonitor->addExclusionRoute(IPAddress(config.m_serverIpv6AddrIn));
   }
 
-  QString reply = m_tunnel.uapiCommand(message);
-  logger.debug() << "DATA:" << reply;
+  if (m_tunnel.uapiCommand(message) != "errno=0") {
+    logger.warning() << "Failed to configure the tunnel peer";
+    return false;
+  }
   return true;
 }
 
@@ -256,8 +261,10 @@ bool WireguardUtilsWindows::deletePeer(const InterfaceConfig& config) {
   out << "public_key=" << QString(publicKey.toHex()) << "\n";
   out << "remove=true\n";
 
-  QString reply = m_tunnel.uapiCommand(message);
-  logger.debug() << "DATA:" << reply;
+  if (m_tunnel.uapiCommand(message) != "errno=0") {
+    logger.warning() << "Failed to remove the tunnel peer";
+    return false;
+  }
   return true;
 }
 

@@ -88,6 +88,44 @@ function Start-LegacyTunnel {
     return $process
 }
 
+function Start-ManagedTestTunnel {
+    # Use fixture keys and a benchmark-network route on the isolated runner.
+    $configuration = @{
+        type = 'activate'
+        privateKey = [Convert]::ToBase64String([byte[]](1..32))
+        serverPublicKey = [Convert]::ToBase64String([byte[]](33..64))
+        deviceIpv4Address = '198.18.0.2/32'
+        serverIpv4AddrIn = '192.0.2.1'
+        serverIpv4Gateway = '198.18.0.1'
+        serverPort = 51820
+        hopType = 'MultiHopEntry'
+        allowedIPAddressRanges = @(@{ address = '198.18.0.1'; range = 32; isIpv6 = $false })
+    }
+    $socket = [IO.Pipes.NamedPipeClientStream]::new('.', 'amneziavpn', [IO.Pipes.PipeDirection]::InOut,
+        [IO.Pipes.PipeOptions]::Asynchronous)
+    try {
+        $socket.Connect([int]$waitTimeout.TotalMilliseconds)
+        $commands = ($configuration | ConvertTo-Json -Compress -Depth 4) + "`n" + '{"type":"status"}' + "`n"
+        $bytes = [Text.Encoding]::UTF8.GetBytes($commands)
+        $socket.WriteAsync($bytes, 0, $bytes.Length).WaitAsync($waitTimeout).GetAwaiter().GetResult()
+        $reader = [IO.StreamReader]::new($socket)
+        try {
+            $status = $reader.ReadLineAsync().WaitAsync($waitTimeout).GetAwaiter().GetResult() | ConvertFrom-Json
+            if ($status.type -ne 'status' -or !$status.connected -or $status.serverIpv4Gateway -ne '198.18.0.1') {
+                throw 'The installed service did not configure and read back the test peer.'
+            }
+        } finally {
+            $reader.Dispose()
+        }
+    } finally {
+        $socket.Dispose()
+    }
+    (Get-Service -Name $tunnelServiceName).WaitForStatus('Running', $waitTimeout)
+    if (!(Get-NetRoute -InterfaceAlias 'AmneziaVPN' -DestinationPrefix '198.18.0.1/32' -ErrorAction SilentlyContinue)) {
+        throw 'The installed service did not create the test tunnel route.'
+    }
+}
+
 $installedPackage = $null
 $legacyTunnel = $null
 try {
@@ -115,9 +153,16 @@ try {
             throw 'Expected the upgrade to replace the running service.'
         }
     }
+    Start-ManagedTestTunnel
     $service = Get-Service -Name $serviceName
     Stop-Service -InputObject $service
     $service.WaitForStatus('Stopped', $waitTimeout)
+    if (Get-Service -Name $tunnelServiceName -ErrorAction SilentlyContinue) {
+        throw 'Stopping the main service left its managed tunnel registered.'
+    }
+    if (Get-NetRoute -InterfaceAlias 'AmneziaVPN' -DestinationPrefix '198.18.0.1/32' -ErrorAction SilentlyContinue) {
+        throw 'Stopping the main service left its managed tunnel route.'
+    }
     Start-Service -Name $serviceName
     Wait-ForService
 } finally {

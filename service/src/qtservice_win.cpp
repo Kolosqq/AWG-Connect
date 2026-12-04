@@ -45,6 +45,7 @@
 #include <QFile>
 #include <QLibrary>
 #include <QMutex>
+#include <QMutexLocker>
 #include <QSemaphore>
 #include <QProcess>
 #include <QSettings>
@@ -605,7 +606,7 @@ void WINAPI QtServiceSysPrivate::handler( DWORD code )
     if (!instance)
         return;
 
-    instance->mutex.lock();
+    QMutexLocker locker(&instance->mutex);
     switch (code) {
     case QTSERVICE_STARTUP: // QtService startup (called from WinMain when started)
         instance->setStatus(SERVICE_START_PENDING);
@@ -614,11 +615,17 @@ void WINAPI QtServiceSysPrivate::handler( DWORD code )
         instance->setStatus(SERVICE_RUNNING);
         break;
     case SERVICE_CONTROL_STOP: // 1
-        instance->setStatus(SERVICE_STOP_PENDING);
-        QCoreApplication::postEvent(instance->controllerHandler, new QEvent(QEvent::Type(QEvent::User + code)));
-        instance->condition.wait(&instance->mutex);
-        // status will be reported as stopped by start() when qapp::exec returns
-        break;
+    case SERVICE_CONTROL_SHUTDOWN: // 5
+        if (instance->status.dwCurrentState != SERVICE_STOP_PENDING) {
+            instance->status.dwControlsAccepted = 0;
+            instance->status.dwCheckPoint = 1;
+            instance->status.dwWaitHint = 40000;
+            instance->setStatus(SERVICE_STOP_PENDING);
+            QCoreApplication::postEvent(instance->controllerHandler,
+                                        new QEvent(QEvent::Type(QEvent::User + SERVICE_CONTROL_STOP)));
+        }
+        // Cleanup stops the tunnel service through the SCM, so let its dispatcher run.
+        return;
 
     case SERVICE_CONTROL_PAUSE: // 2
         instance->setStatus(SERVICE_PAUSE_PENDING);
@@ -637,13 +644,6 @@ void WINAPI QtServiceSysPrivate::handler( DWORD code )
     case SERVICE_CONTROL_INTERROGATE: // 4
         break;
 
-    case SERVICE_CONTROL_SHUTDOWN: // 5
-        // Don't waste time with reporting stop pending, just do it
-        QCoreApplication::postEvent(instance->controllerHandler, new QEvent(QEvent::Type(QEvent::User + SERVICE_CONTROL_STOP)));
-        instance->condition.wait(&instance->mutex);
-        // status will be reported as stopped by start() when qapp::exec returns
-        break;
-
     default:
         if ( code >= 128 && code <= 255 ) {
             QCoreApplication::postEvent(instance->controllerHandler, new QEvent(QEvent::Type(QEvent::User + code)));
@@ -651,8 +651,6 @@ void WINAPI QtServiceSysPrivate::handler( DWORD code )
         }
         break;
     }
-
-    instance->mutex.unlock();
 
     // Report current status
     if (instance->available() && instance->status.dwCurrentState != SERVICE_STOPPED)
@@ -838,8 +836,15 @@ bool QtServiceBasePrivate::start()
 
     sys->startSemaphore2.release(); // let serviceMain continue (and end)
 
-    sys->status.dwWin32ExitCode = q_ptr->executeApplication();
-    sys->setStatus(SERVICE_STOPPED);
+    const int exitCode = q_ptr->executeApplication();
+    {
+        QMutexLocker locker(&sys->mutex);
+        sys->status.dwWin32ExitCode = exitCode;
+        sys->status.dwControlsAccepted = 0;
+        sys->status.dwCheckPoint = 0;
+        sys->status.dwWaitHint = 0;
+        sys->setStatus(SERVICE_STOPPED);
+    }
 
     if (ht->isRunning())
         ht->wait(1000);         // let the handler thread finish

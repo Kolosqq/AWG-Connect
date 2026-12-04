@@ -73,14 +73,14 @@ jobs:
         id: build
         run: >-
           cmake --build deploy/build --parallel 4 --target
-          AmneziaVPN AmneziaVPN-service awg-update-runner test_fork_update test_positive_split_tunnel test_windows_build_readiness
+          AmneziaVPN AmneziaVPN-service awg-update-runner test_fork_update test_positive_split_tunnel test_windows_build_readiness test_windows_tunnel_pipe
           test_settings_signals test_windows_app_policy test_ui_ip_model_and_controller
           test_ui_app_st_model_and_controller test_ui_allowed_dns_model_and_controller
       - name: Run settings and split tunneling regression tests
         shell: cmd
         run: >-
           ctest --test-dir deploy\build\client\tests -C Release
-          -R "^(SettingsSignalsTest|UiIpModelAndControllerTest|UiAppSTModelAndControllerTest|UiAllowedDnsModelAndControllerTest|ForkUpdateTest|PositiveSplitTunnelTest|WindowsBuildReadinessTest)$"
+          -R "^(SettingsSignalsTest|UiIpModelAndControllerTest|UiAppSTModelAndControllerTest|UiAllowedDnsModelAndControllerTest|ForkUpdateTest|PositiveSplitTunnelTest|WindowsBuildReadinessTest|WindowsTunnelPipeTest)$"
           --output-on-failure --no-tests=error --timeout 180
       - name: Verify app-scoped Kill Switch on isolated runner
         env:

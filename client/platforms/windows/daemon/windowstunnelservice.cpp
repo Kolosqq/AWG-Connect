@@ -14,15 +14,14 @@
 #include "platforms/windows/windowscommons.h"
 #include "platforms/windows/windowsutils.h"
 #include "windowsdaemon.h"
-
-#define TUNNEL_NAMED_PIPE \
-  "\\\\."                 \
-  "\\pipe\\ProtectedPrefix\\Administrators\\AmneziaWG\\AmneziaVPN"
+#include "windowsuapipipe.h"
 
 constexpr uint32_t WINDOWS_TUNNEL_MONITOR_TIMEOUT_MSEC = 2000;
 
 namespace {
 Logger logger("WindowsTunnelService");
+constexpr wchar_t TUNNEL_NAMED_PIPE[] = LR"(\\.\pipe\ProtectedPrefix\Administrators\AmneziaWG\AmneziaVPN)";
+constexpr unsigned int TUNNEL_COMMAND_TIMEOUT_MSEC = 2000;
 }  // namespace
 
 static bool stopAndDeleteTunnelService(SC_HANDLE service);
@@ -124,7 +123,6 @@ bool WindowsTunnelService::start(const QString& configData) {
     }
     m_logthread.quit();
     m_logthread.wait();
-    delete m_logworker;
     m_logworker = nullptr;
   });
 
@@ -236,51 +234,12 @@ static bool stopAndDeleteTunnelService(SC_HANDLE service) {
 }
 
 QString WindowsTunnelService::uapiCommand(const QString& command) {
-  // Create a pipe to the tunnel service.
-  LPTSTR tunnelName = (LPTSTR)TEXT(TUNNEL_NAMED_PIPE);
-  HANDLE pipe = CreateFile(tunnelName, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                           OPEN_EXISTING, 0, nullptr);
-  if (pipe == INVALID_HANDLE_VALUE) {
-    return QString();
+  const auto reply = exchangeWindowsUapiCommand(TUNNEL_NAMED_PIPE, command.toLocal8Bit().toStdString(),
+                                                TUNNEL_COMMAND_TIMEOUT_MSEC);
+  if (reply.empty()) {
+    logger.warning() << "UAPI exchange failed or timed out";
   }
-
-  auto guard = qScopeGuard([&] { CloseHandle(pipe); });
-  if (!WaitNamedPipe(tunnelName, 1000)) {
-    WindowsUtils::windowsLog("Failed to wait for named pipes");
-    return QString();
-  }
-
-  DWORD mode = PIPE_READMODE_BYTE;
-  if (!SetNamedPipeHandleState(pipe, &mode, nullptr, nullptr)) {
-    WindowsUtils::windowsLog("Failed to set the read-mode on pipe");
-    return QString();
-  }
-
-  // Write the UAPI command into the pipe.
-  QByteArray message = command.toLocal8Bit();
-  DWORD written;
-  while (!message.endsWith("\n\n")) {
-    message.append('\n');
-  }
-  if (!WriteFile(pipe, message.constData(), message.length(), &written,
-                 nullptr)) {
-    WindowsUtils::windowsLog("Failed to write into the pipe");
-    return QString();
-  }
-
-  // Receive the response from the pipe.
-  QByteArray reply;
-  while (!reply.contains("\n\n")) {
-    char buffer[512];
-    DWORD read = 0;
-    if (!ReadFile(pipe, buffer, sizeof(buffer), &read, nullptr)) {
-      break;
-    }
-
-    reply.append(buffer, read);
-  }
-
-  return QString::fromUtf8(reply).trimmed();
+  return QString::fromStdString(reply).trimmed();
 }
 
 // static

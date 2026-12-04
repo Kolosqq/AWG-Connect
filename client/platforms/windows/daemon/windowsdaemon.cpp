@@ -80,12 +80,12 @@ bool WindowsDaemon::activate(const InterfaceConfig &config)
         }
     }
     const bool activated = Daemon::activate(resolved);
-    if (!activated && config.m_positiveSplitTunnel) {
+    if (!activated) {
         if (m_splitTunnelManager) {
             m_splitTunnelManager->stop();
         }
         if (!deactivate(false)) {
-            logger.error() << "Failed to clean up positive split tunneling activation";
+            logger.error() << "Failed to clean up tunnel activation";
         }
     }
     if (activated) {

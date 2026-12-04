@@ -10,7 +10,7 @@ function(amnezia_copy_runtime_dlls)
     foreach(_target ${_targets})
         get_target_property(_type ${_target} TYPE)
         if(_type STREQUAL "EXECUTABLE")
-            if(_target STREQUAL "test_fork_update")
+            if(_target STREQUAL "test_fork_update" OR _target STREQUAL "test_windows_tunnel_pipe")
                 continue()
             endif()
             add_custom_command(TARGET ${_target} POST_BUILD
@@ -86,6 +86,12 @@ if(NOT ANDROID)
         add_executable(test_windows_build_readiness testWindowsBuildReadiness.cpp)
         target_link_libraries(test_windows_build_readiness PRIVATE Qt6::Test test_common)
         add_test(NAME WindowsBuildReadinessTest COMMAND test_windows_build_readiness)
+        add_executable(test_windows_tunnel_pipe
+            testWindowsTunnelPipe.cpp
+            ../platforms/windows/daemon/windowsuapipipe.cpp
+        )
+        add_test(NAME WindowsTunnelPipeTest COMMAND test_windows_tunnel_pipe)
+        set_tests_properties(WindowsTunnelPipeTest PROPERTIES TIMEOUT 15)
     endif()
     add_executable(test_positive_split_tunnel
         testPositiveSplitTunnel.cpp
