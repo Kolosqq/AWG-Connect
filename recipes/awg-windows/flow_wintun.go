@@ -61,8 +61,8 @@ func (d *flowDiagnostics) report(now time.Time) {
 	}
 	d.lastReport = now
 	d.changed = false
-	log.Printf("AWG ChatGPT flow decisions (noSystemDNS/mismatch/noTunnelDNS/sameAddress/replacement): chatgpt=%v codex=%v unidentified=%d reservationError=%d",
-		d.attempts[chatGPTOwner], d.attempts[codexOwner], d.unidentified, d.reservationError)
+	log.Printf("AWG ChatGPT flow decisions (noTunnelDNS/sameAddress/replacement): chatgpt=%v codex=%v unidentified=%d reservationError=%d",
+		d.attempts[chatGPTOwner][noTunnelDNS:], d.attempts[codexOwner][noTunnelDNS:], d.unidentified, d.reservationError)
 }
 
 type tunRead struct {
@@ -119,10 +119,13 @@ func classifyTunnelFlow(flow Flow) int {
 }
 
 func (p *chatGPTTunnel) selectPeer(flow Flow) (netip.Addr, bool) {
+	peer, status := p.policy.replacement(flow)
+	if status == noSystemDNS || status == systemDNSMismatch {
+		return netip.Addr{}, false
+	}
 	category := p.flowOwner(flow)
 	switch category {
 	case chatGPTOwner, codexOwner:
-		peer, status := p.policy.replacement(flow)
 		p.diagnostics.attempts[category][status]++
 		p.diagnostics.changed = true
 		return peer, status == noTunnelDNS

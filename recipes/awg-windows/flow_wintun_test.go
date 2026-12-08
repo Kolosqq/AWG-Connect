@@ -17,6 +17,31 @@ type blockedWintun struct {
 	done chan struct{}
 }
 
+func TestFlowOwnerLookupOnlyForChatGPTDestinations(t *testing.T) {
+	chatGPT := netip.MustParseAddrPort("198.51.100.31:443")
+	flow := Flow{Local: netip.MustParseAddrPort("192.0.2.30:54000"), Peer: chatGPT}
+	calls := 0
+	device := &chatGPTTunnel{
+		policy: &endpointPolicy{now: time.Now},
+		flowOwner: func(Flow) int {
+			calls++
+			return codexOwner
+		},
+	}
+	if peer, lookup := device.selectPeer(flow); peer.IsValid() || lookup || calls != 0 {
+		t.Fatal("missing system DNS results must not trigger a TCP owner lookup")
+	}
+	device.policy.originals = []netip.Addr{chatGPT.Addr()}
+	unrelated := flow
+	unrelated.Peer = netip.MustParseAddrPort("203.0.113.77:443")
+	if peer, lookup := device.selectPeer(unrelated); peer.IsValid() || lookup || calls != 0 {
+		t.Fatal("unrelated HTTPS traffic must not trigger a TCP owner lookup")
+	}
+	if peer, lookup := device.selectPeer(flow); peer.IsValid() || !lookup || calls != 1 {
+		t.Fatal("a matching Codex connection should trigger in-tunnel DNS")
+	}
+}
+
 func TestZeroTTLDNSOnlyServesPendingConnections(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	query := dnsRequest{
