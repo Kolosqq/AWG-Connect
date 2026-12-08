@@ -5,6 +5,8 @@
 #include "windowsdaemon.h"
 
 #include <Windows.h>
+#include <iphlpapi.h>
+#include <netioapi.h>
 #include <qassert.h>
 
 #include <QCoreApplication>
@@ -23,6 +25,7 @@
 #include "killswitch.h"
 #include "leakdetector.h"
 #include "logger.h"
+#include "platforms/windows/windowscommons.h"
 #include "platforms/windows/daemon/windowsfirewall.h"
 #include "platforms/windows/daemon/windowssplittunnel.h"
 #include "windowsfirewall.h"
@@ -32,6 +35,7 @@
 
 namespace {
 Logger logger("WindowsDaemon");
+constexpr int APP_SELECTION_INTERVAL_MSEC = 2000;
 }
 
 WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
@@ -42,7 +46,7 @@ WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
   m_wgutils = WireguardUtilsWindows::create(m_firewallManager, this);
   m_dnsutils = new DnsUtilsWindows(this);
   m_splitTunnelManager = WindowsSplitTunnel::create(m_firewallManager);
-  m_appSelectionTimer.setInterval(2000);
+  m_appSelectionTimer.setInterval(APP_SELECTION_INTERVAL_MSEC);
   connect(&m_appSelectionTimer, &QTimer::timeout, this, &WindowsDaemon::refreshAppSelection);
 
   connect(m_wgutils.get(), &WireguardUtilsWindows::backendFailure, this,
@@ -90,6 +94,9 @@ bool WindowsDaemon::activate(const InterfaceConfig &config)
     }
     if (activated) {
         m_appSelection = paths;
+        m_splitInterfaceCounters = {};
+        m_splitVpnAdapterIndex = resolved.m_positiveSplitTunnel ? WindowsCommons::VPNAdapterIndex() : 0;
+        m_splitSampleClock.start();
         if (!paths.isEmpty()) {
             m_appSelectionTimer.start();
         }
@@ -121,8 +128,37 @@ void WindowsDaemon::refreshAppSelection()
     }
     const auto selection = appSelection::resolve(m_appSelection);
     auto &config = m_connections.begin().value().m_config;
+    if (config.m_positiveSplitTunnel) {
+        sampleSplitNetwork();
+    }
     if (!selection.error.isEmpty() || !applyAppSelection(selection.executables, config)) {
         monitorBackendFailure();
+    }
+}
+
+void WindowsDaemon::sampleSplitNetwork()
+{
+    const qint64 interval = m_splitSampleClock.restart();
+    if (interval >= APP_SELECTION_INTERVAL_MSEC + 1000) {
+        Logger::windowsNetworkAnomaly(QStringLiteral("Split service polling delay"),
+                                      QStringLiteral("interval_ms=%1").arg(interval));
+    }
+    const std::array<int, 2> adapters { m_inetAdapterIndex, m_splitVpnAdapterIndex };
+    for (size_t i = 0; i < adapters.size(); ++i) {
+        auto &previous = m_splitInterfaceCounters[i];
+        MIB_IF_ROW2 row {};
+        row.InterfaceIndex = adapters[i];
+        if (adapters[i] <= 0 || GetIfEntry2(&row) != NO_ERROR) {
+            previous.reset();
+            continue;
+        }
+        const quint64 total = row.InDiscards + row.OutDiscards + row.InErrors + row.OutErrors;
+        if (previous && total > *previous) {
+            Logger::windowsNetworkAnomaly(i == 0 ? QStringLiteral("Direct adapter discards or errors")
+                                                  : QStringLiteral("Tunnel adapter discards or errors"),
+                                          QStringLiteral("count=%1 interval_ms=%2").arg(total - *previous).arg(interval));
+        }
+        previous = total;
     }
 }
 

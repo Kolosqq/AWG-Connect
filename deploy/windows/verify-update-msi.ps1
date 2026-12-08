@@ -38,6 +38,11 @@ if ((Get-MsiValue "SELECT ``Name`` FROM ``ServiceControl`` WHERE ``Name`` = 'Amn
 if ((Get-MsiValue "SELECT ``Wait`` FROM ``ServiceControl`` WHERE ``ServiceControl`` = 'AmneziaTunnelServiceControl'") -ne '1') {
     throw 'MSI must wait for the AWG tunnel service to stop'
 }
+if ((Get-MsiValue "SELECT ``Name`` FROM ``ServiceControl`` WHERE ``ServiceControl`` = 'AmneziaSplitDriverControl'") -ne 'AmneziaVPNSplitTunnel' -or
+    (Get-MsiValue "SELECT ``Wait`` FROM ``ServiceControl`` WHERE ``ServiceControl`` = 'AmneziaSplitDriverControl'") -ne '1' -or
+    (Get-MsiValue "SELECT ``Event`` FROM ``ServiceControl`` WHERE ``ServiceControl`` = 'AmneziaSplitDriverControl'") -ne '162') {
+    throw 'MSI must stop the split driver before replacement and remove it on uninstall'
+}
 $stopServices = [int](Get-MsiValue "SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action`` = 'StopServices'")
 $cleanup = [int](Get-MsiValue "SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action`` = 'AwgWaitForLegacyServiceProcesses'")
 $files = [int](Get-MsiValue "SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action`` = 'InstallFiles'")

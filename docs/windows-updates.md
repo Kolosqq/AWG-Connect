@@ -31,3 +31,9 @@ Each installation, removal or interruption of the active VPN on the main compute
 5. Test UAC cancellation separately. To exercise transaction rollback, use a dedicated test package and an isolated disposable CI runner. Avoid deliberately failing an installation on the main PC.
 
 Windows Installer restores the old files and service if installation fails inside its rollback transaction. Rollback must be enabled in Windows policy. The updater leaves the user configuration outside the package and relaunches the client after a failed installation when reboot is unnecessary. The runner records the Windows Installer exit code in result.txt in its temporary update directory. A failure after a successful transaction requires manual recovery with the saved installer and user backup.
+
+## Returning to 1.1.14 after testing the new split driver
+
+Exit AWG Connect, uninstall the test build in Windows Installed apps, and install the [1.1.14 MSI](https://github.com/Kolosqq/AWG-Connect/releases/tag/v1.1.14) under the same Windows account. The test MSI removes its split driver on uninstall. The 1.1.14 MSI then uses its own driver, and saved profiles and application selections stay in the original user account.
+
+AWG Connect records passive split-network diagnostics in Windows Event Viewer under Application, source `AWG Connect`, event `107`. The events contain operation timings, error codes, and adapter error or discard counts. Each event category is limited to one entry per 30 seconds. The diagnostics send no network probes and include no addresses or packet contents.

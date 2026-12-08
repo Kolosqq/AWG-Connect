@@ -22,6 +22,8 @@
 #include "appfirewall.h"
 
 class IpAdressRange;
+EXTERN_C const GUID ST_FW_WINFW_BASELINE_SUBLAYER_KEY;
+EXTERN_C const GUID ST_FW_WINFW_DNS_SUBLAYER_KEY;
 struct FWP_VALUE0_;
 struct FWP_CONDITION_VALUE0_;
 

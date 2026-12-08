@@ -26,5 +26,11 @@
                 Stop="both"
                 Remove="both"
                 Wait="yes" />
+        <ServiceControl
+                Id="AmneziaSplitDriverControl"
+                Name="AmneziaVPNSplitTunnel"
+                Stop="both"
+                Remove="uninstall"
+                Wait="yes" />
     </CPackWiXFragment>
 </CPackWiXPatch>

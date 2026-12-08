@@ -21,6 +21,7 @@
 #include <psapi.h>
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QNetworkInterface>
 #include <QScopeGuard>
@@ -88,7 +89,7 @@ using ProcessInfo = struct {
 #endif
 
 // Known ControlCodes
-#define IOCTL_INITIALIZE CTL_CODE(0x8000, 1, METHOD_NEITHER, FILE_ANY_ACCESS)
+#define IOCTL_INITIALIZE CTL_CODE(0x8000, 1, METHOD_BUFFERED, FILE_ANY_ACCESS)
 
 #define IOCTL_DEQUEUE_EVENT \
   CTL_CODE(0x8000, 2, METHOD_BUFFERED, FILE_ANY_ACCESS)
@@ -127,6 +128,38 @@ constexpr static const auto MV_SERVICE_NAME = L"MullvadVPN";
 
 namespace {
 Logger logger("WindowsSplitTunnel");
+
+struct DriverSublayers
+{
+    GUID baseline;
+    GUID dns;
+};
+static_assert(sizeof(DriverSublayers) == 32);
+
+BOOL splitDriverIo(HANDLE driver, DWORD code, void *input, DWORD inputSize, void *output, DWORD outputSize,
+                   DWORD *bytesReturned)
+{
+    QElapsedTimer timer;
+    timer.start();
+    const BOOL ok = DeviceIoControl(driver, code, input, inputSize, output, outputSize, bytesReturned, nullptr);
+    const DWORD error = ok ? ERROR_SUCCESS : GetLastError();
+    const qint64 elapsed = timer.elapsed();
+    if (elapsed >= 500 || !ok) {
+        Logger::windowsNetworkAnomaly(QStringLiteral("Split driver operation %1").arg((code >> 2) & 0xfff),
+                                      QStringLiteral("elapsed_ms=%1 win32=%2").arg(elapsed).arg(error));
+    }
+    if (!ok) {
+        SetLastError(error);
+    }
+    return ok;
+}
+
+bool initializeDriverHandle(HANDLE driver)
+{
+    DriverSublayers sublayers { ST_FW_WINFW_BASELINE_SUBLAYER_KEY, ST_FW_WINFW_DNS_SUBLAYER_KEY };
+    DWORD bytesReturned = 0;
+    return splitDriverIo(driver, IOCTL_INITIALIZE, &sublayers, sizeof(sublayers), nullptr, 0, &bytesReturned);
+}
 
 ProcessInfo getProcessInfo(HANDLE process, const PROCESSENTRY32W& processMeta) {
   ProcessInfo pi;
@@ -239,6 +272,7 @@ std::unique_ptr<WindowsSplitTunnel> WindowsSplitTunnel::create(
   }
   if (!initDriver(driverFile)) {
     logger.error() << "Failed to init driver";
+    CloseHandle(driverFile);
     return nullptr;
   }
   // We're ready to talk to the driver, it's alive and setup.
@@ -265,10 +299,7 @@ bool WindowsSplitTunnel::initDriver(HANDLE driverIO) {
     }
   }
 
-  DWORD bytesReturned;
-  auto ok = DeviceIoControl(driverIO, IOCTL_INITIALIZE, nullptr, 0, nullptr, 0,
-                            &bytesReturned, nullptr);
-  if (!ok) {
+  if (!initializeDriverHandle(driverIO)) {
     auto err = GetLastError();
     logger.error() << "Driver init failed err -" << err;
     logger.error() << "State:" << getState(driverIO);
@@ -306,8 +337,8 @@ bool WindowsSplitTunnel::excludeApps(const QStringList &appPaths, bool requireAl
     }
 
     DWORD bytesReturned;
-    auto ok = DeviceIoControl(m_driver, IOCTL_SET_CONFIGURATION, &config[0], (DWORD)config.size(), nullptr, 0,
-                              &bytesReturned, nullptr);
+    auto ok = splitDriverIo(m_driver, IOCTL_SET_CONFIGURATION, config.data(), DWORD(config.size()), nullptr, 0,
+                            &bytesReturned);
     if (!ok) {
         auto err = GetLastError();
         WindowsUtils::windowsLog("Set Config Failed:");
@@ -327,9 +358,7 @@ bool WindowsSplitTunnel::start(int inetAdapterIndex, int vpnAdapterIndex, bool p
 
     if (getState() == STATE_STARTED) {
         logger.debug() << "Driver needs Init Call";
-        DWORD bytesReturned;
-        auto ok = DeviceIoControl(m_driver, IOCTL_INITIALIZE, nullptr, 0, nullptr, 0, &bytesReturned, nullptr);
-        if (!ok) {
+        if (!initializeDriverHandle(m_driver)) {
             logger.error() << "Driver init failed. Error:" << GetLastError();
             return false;
         }
@@ -343,8 +372,8 @@ bool WindowsSplitTunnel::start(int inetAdapterIndex, int vpnAdapterIndex, bool p
             logger.error() << "Process configuration blob is empty";
             return false;
         }
-        auto ok = DeviceIoControl(m_driver, IOCTL_REGISTER_PROCESSES, &config[0], (DWORD)config.size(), nullptr, 0,
-                                  &bytesReturned, nullptr);
+        auto ok = splitDriverIo(m_driver, IOCTL_REGISTER_PROCESSES, config.data(), DWORD(config.size()), nullptr, 0,
+                                &bytesReturned);
         if (!ok) {
             logger.error() << "Failed to set Process Config. Error:" << GetLastError();
             return false;
@@ -364,8 +393,8 @@ bool WindowsSplitTunnel::start(int inetAdapterIndex, int vpnAdapterIndex, bool p
                        << "VPN adapter:" << vpnAdapterIndex;
         return false;
     }
-    auto ok = DeviceIoControl(m_driver, IOCTL_REGISTER_IP_ADDRESSES, &config[0], (DWORD)config.size(), nullptr, 0,
-                              &bytesReturned, nullptr);
+    auto ok = splitDriverIo(m_driver, IOCTL_REGISTER_IP_ADDRESSES, config.data(), DWORD(config.size()), nullptr, 0,
+                            &bytesReturned);
     if (!ok) {
         logger.error() << "Failed to set Network Config. Error:" << GetLastError();
         return false;
@@ -376,8 +405,8 @@ bool WindowsSplitTunnel::start(int inetAdapterIndex, int vpnAdapterIndex, bool p
 
 void WindowsSplitTunnel::stop() {
   DWORD bytesReturned;
-  auto ok = DeviceIoControl(m_driver, IOCTL_CLEAR_CONFIGURATION, nullptr, 0,
-                            nullptr, 0, &bytesReturned, nullptr);
+  auto ok = splitDriverIo(m_driver, IOCTL_CLEAR_CONFIGURATION, nullptr, 0,
+                          nullptr, 0, &bytesReturned);
   if (!ok) {
     logger.error() << "Stopping Split tunnel not successfull";
     return;
@@ -387,8 +416,8 @@ void WindowsSplitTunnel::stop() {
 
 bool WindowsSplitTunnel::resetDriver(HANDLE driverIO) {
   DWORD bytesReturned;
-  auto ok = DeviceIoControl(driverIO, IOCTL_ST_RESET, nullptr, 0, nullptr, 0,
-                            &bytesReturned, nullptr);
+  auto ok = splitDriverIo(driverIO, IOCTL_ST_RESET, nullptr, 0,
+                          nullptr, 0, &bytesReturned);
   if (!ok) {
     logger.error() << "Reset Split tunnel not successfull";
     return false;

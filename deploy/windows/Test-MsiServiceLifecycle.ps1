@@ -1,17 +1,19 @@
 param(
     [Parameter(Mandatory)][string]$BuildDirectory,
-    [string]$PreviousPackage
+    [string]$PreviousPackage,
+    [switch]$ManagedPrevious
 )
 
 $ErrorActionPreference = 'Stop'
 $serviceName = 'AmneziaVPN-service'
 $displayName = 'AmneziaVPN Service'
 $tunnelServiceName = 'AmneziaWGTunnel$AmneziaVPN'
+$driverServiceName = 'AmneziaVPNSplitTunnel'
 $packages = @(Get-ChildItem -LiteralPath $BuildDirectory -Filter 'AWG-Connect_*_windows_x64.msi' -File)
 if ($packages.Count -ne 1) {
     throw 'Expected one AWG Connect MSI.'
 }
-if (Get-Service -Name $serviceName,$tunnelServiceName -ErrorAction SilentlyContinue) {
+if (Get-Service -Name $serviceName,$tunnelServiceName,$driverServiceName -ErrorAction SilentlyContinue) {
     throw 'The MSI service lifecycle test requires an isolated Windows machine without AWG Connect installed.'
 }
 $null = Get-WinEvent -ListLog System
@@ -82,13 +84,17 @@ function Start-LegacyTunnel {
         throw "The legacy tunnel test service could not start: $($startOutput -join ' ')"
     }
     (Get-Service -Name $tunnelServiceName).WaitForStatus('Running', $waitTimeout)
+    Get-TestTunnelProcess
+}
+
+function Get-TestTunnelProcess {
     $tunnelPid = (Get-CimInstance Win32_Service -Filter "Name='$tunnelServiceName'").ProcessId
     $process = Get-Process -Id $tunnelPid
     $null = $process.Handle
     return $process
 }
 
-function Start-ManagedTestTunnel {
+function Start-ManagedTestTunnel([switch]$Positive) {
     # Use fixture keys and a benchmark-network route on the isolated runner.
     $configuration = @{
         type = 'activate'
@@ -100,6 +106,13 @@ function Start-ManagedTestTunnel {
         serverPort = 51820
         hopType = 'MultiHopEntry'
         allowedIPAddressRanges = @(@{ address = '198.18.0.1'; range = 32; isIpv6 = $false })
+    }
+    $prefix = '198.18.0.1/32'
+    if ($Positive) {
+        $configuration.positiveSplitTunnel = $true
+        $configuration.vpnDisabledApps = @((Join-Path $env:SystemRoot 'System32/notepad.exe'))
+        $configuration.allowedIPAddressRanges = @(@{ address = '0.0.0.0'; range = 0; isIpv6 = $false })
+        $prefix = '0.0.0.0/0'
     }
     $socket = [IO.Pipes.NamedPipeClientStream]::new('.', 'amneziavpn', [IO.Pipes.PipeDirection]::InOut,
         [IO.Pipes.PipeOptions]::Asynchronous)
@@ -121,8 +134,11 @@ function Start-ManagedTestTunnel {
         $socket.Dispose()
     }
     (Get-Service -Name $tunnelServiceName).WaitForStatus('Running', $waitTimeout)
-    if (!(Get-NetRoute -InterfaceAlias 'AmneziaVPN' -DestinationPrefix '198.18.0.1/32' -ErrorAction SilentlyContinue)) {
+    if (!(Get-NetRoute -InterfaceAlias 'AmneziaVPN' -DestinationPrefix $prefix -ErrorAction SilentlyContinue)) {
         throw 'The installed service did not create the test tunnel route.'
+    }
+    if ($Positive -and (Get-Service -Name $driverServiceName).Status -ne 'Running') {
+        throw 'The positive split tunnel did not engage the installed driver.'
     }
 }
 
@@ -135,7 +151,12 @@ try {
         $installedPackage = $PreviousPackage
         Wait-ForServicePipe
         $previousProcessId = (Get-CimInstance Win32_Service -Filter "Name='$serviceName'").ProcessId
-        $legacyTunnel = Start-LegacyTunnel
+        if ($ManagedPrevious) {
+            Start-ManagedTestTunnel -Positive
+            $legacyTunnel = Get-TestTunnelProcess
+        } else {
+            $legacyTunnel = Start-LegacyTunnel
+        }
     }
     Invoke-Installer '/i' 'awg-service-install.log'
     $installedPackage = $package.FullName
@@ -153,18 +174,35 @@ try {
             throw 'Expected the upgrade to replace the running service.'
         }
     }
-    Start-ManagedTestTunnel
+    $driverPath = Join-Path (Split-Path -Parent (Get-ServiceImage)) 'mullvad-split-tunnel.sys'
+    if ((Get-Item -LiteralPath $driverPath).VersionInfo.FileVersion -notmatch '^1\.3\.1\.0\b' -or
+        (Get-AuthenticodeSignature -LiteralPath $driverPath).Status -ne 'Valid') {
+        throw 'The installed driver is not the signed Mullvad 1.3.1.0 payload.'
+    }
+    Start-ManagedTestTunnel -Positive
     $service = Get-Service -Name $serviceName
     Stop-Service -InputObject $service
     $service.WaitForStatus('Stopped', $waitTimeout)
     if (Get-Service -Name $tunnelServiceName -ErrorAction SilentlyContinue) {
         throw 'Stopping the main service left its managed tunnel registered.'
     }
-    if (Get-NetRoute -InterfaceAlias 'AmneziaVPN' -DestinationPrefix '198.18.0.1/32' -ErrorAction SilentlyContinue) {
+    if (Get-NetRoute -InterfaceAlias 'AmneziaVPN' -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue) {
         throw 'Stopping the main service left its managed tunnel route.'
     }
     Start-Service -Name $serviceName
     Wait-ForService
+    if ($PreviousPackage) {
+        Invoke-Installer '/x' 'awg-service-before-rollback.log'
+        $installedPackage = $null
+        if (Get-Service -Name $driverServiceName -ErrorAction SilentlyContinue) {
+            throw 'Uninstall left the split driver registered before rollback.'
+        }
+        Invoke-Installer '/i' 'awg-service-rollback.log' $PreviousPackage
+        $installedPackage = $PreviousPackage
+        Wait-ForService
+        Start-ManagedTestTunnel -Positive
+        Stop-Service -Name $serviceName
+    }
 } finally {
     if ($legacyTunnel) {
         if (!$legacyTunnel.HasExited) { $legacyTunnel.Kill() }
@@ -179,9 +217,23 @@ try {
     } elseif (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
         Invoke-Installer '/x' 'awg-service-uninstall.log'
     }
+    if ($PreviousPackage -and $installedPackage -eq $PreviousPackage) {
+        $driver = Get-Service -Name $driverServiceName -ErrorAction SilentlyContinue
+        if ($driver) {
+            if ($driver.Status -ne 'Stopped') {
+                Stop-Service -InputObject $driver
+                $driver.WaitForStatus('Stopped', $waitTimeout)
+            }
+            & sc.exe delete $driverServiceName
+            if ($LASTEXITCODE -ne 0) { throw 'Could not clean up the baseline driver after rollback.' }
+        }
+    }
 }
 if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
     throw 'Uninstall left the AWG Connect service registered.'
+}
+if (!$PreviousPackage -and (Get-Service -Name $driverServiceName -ErrorAction SilentlyContinue)) {
+    throw 'Uninstall left the split driver registered.'
 }
 
 $events = Get-WinEvent -FilterHashtable @{

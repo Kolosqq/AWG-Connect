@@ -5,6 +5,9 @@
 #ifndef WINDOWSDAEMON_H
 #define WINDOWSDAEMON_H
 
+#include <array>
+#include <optional>
+#include <QElapsedTimer>
 #include <qpointer.h>
 
 #include "daemon/daemon.h"
@@ -39,6 +42,7 @@ class WindowsDaemon final : public Daemon {
  private:
   void monitorBackendFailure();
   void refreshAppSelection();
+  void sampleSplitNetwork();
   bool applyAppSelection(const QStringList &executables, InterfaceConfig &config);
 
   private:
@@ -50,6 +54,9 @@ class WindowsDaemon final : public Daemon {
   int m_inetAdapterIndex = -1;
   QStringList m_appSelection;
   QTimer m_appSelectionTimer;
+  QElapsedTimer m_splitSampleClock;
+  int m_splitVpnAdapterIndex = 0;
+  std::array<std::optional<quint64>, 2> m_splitInterfaceCounters;
 
   std::unique_ptr<WireguardUtilsWindows> m_wgutils;
   DnsUtilsWindows* m_dnsutils = nullptr;

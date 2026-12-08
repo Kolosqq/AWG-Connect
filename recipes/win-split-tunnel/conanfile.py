@@ -7,7 +7,7 @@ import os
 
 class WinSplitTunnel(ConanFile):
     name = "win-split-tunnel"
-    version = "1.2.5.0"
+    version = "1.3.1.0"
     settings = "os", "arch"
 
     @property
@@ -31,17 +31,25 @@ class WinSplitTunnel(ConanFile):
             )
 
     def build(self):
-        url = f"https://raw.githubusercontent.com/mullvad/mullvadvpn-app-binaries/ff0e3746c89a04314377cffeb52faaa976413a69/{self._target}/split-tunnel"
+        url = f"https://raw.githubusercontent.com/mullvad/mullvadvpn-app-binaries/aa4180585db14327669f7ebe1af7f7a2d17e15ba/{self._target}/split-tunnel"
 
-        files = [
-            ("mullvad-split-tunnel.cat", "9bbd10b95a2cf2226b266a52077300c280f7782def69ebbeb892bb60505d9a5f"),
-            ("mullvad-split-tunnel.inf", "4ec3c2bdefc2a1df9e4e19cd4301b5774624ea07e61add588067b16f8925f5d7"),
-            ("mullvad-split-tunnel.pdb", "ee0e246b18a3bfecfc27104b40f9492ffd2b735582870fbd572f93d55e8e9eaa"),
-            ("mullvad-split-tunnel.sys", "4056b22d08115c1a83bc2cafa17de0bb17db3705eac382de77fd7935eeff7edb"),
-        ]
-
-        for name, sha256 in files:
-            download(self, f"{url}/{name}", os.path.join("prebuilt", name), sha256=sha256)
+        hashes = {
+            "x86_64": {
+                "cat": "e66e76ca48b8ff83e466c31504d8d310c49b7790676d12b6d4d7cc2eeaf0a2ba",
+                "inf": "03f2d717ce829cad5a322f178b52ecd71587df35a42434b25aa67ba481f5c6a9",
+                "pdb": "0c09009942bae0da802c31a2bbf6352d15b4bc463c4e874be2af31e343261e45",
+                "sys": "b5c6d9a1c5b467dd82cb4fdb78aaa5314cb8df945088b4457d95d14c03061654",
+            },
+            "aarch64": {
+                "cat": "ef71663bc46b6fdf731ac12ff13e303f762453c09d003625aca6dafd1813fe0c",
+                "inf": "5ef04193cb43a250f6173833608144bc0cd758f7fc497ea86f81cb9df5dab4fd",
+                "pdb": "098098045e65849b161af6fc8dd0f2f43ff5d7eb8ad0ad0788ea4dfc060878cc",
+                "sys": "59308fd088a27fe86bc65a6036b065eca2816838230bf86c88ab07ec3dfd6757",
+            },
+        }
+        for extension, sha256 in hashes[self._arch].items():
+            filename = f"mullvad-split-tunnel.{extension}"
+            download(self, f"{url}/{filename}", os.path.join("prebuilt", filename), sha256=sha256)
 
     def package(self):
         copy(self, "*", src="prebuilt", dst=os.path.join(self.package_folder, "bin"))

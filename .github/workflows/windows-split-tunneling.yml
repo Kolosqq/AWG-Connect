@@ -122,6 +122,24 @@ jobs:
         env:
           AMNEZIA_RUN_WFP_TESTS: '1'
         run: deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory deploy/build
+      - name: Check driver upgrade and rollback
+        shell: pwsh
+        env:
+          AMNEZIA_RUN_WFP_TESTS: '1'
+        run: |
+          $name = 'AWG-Connect_1.1.14_windows_x64.msi'
+          $previous = Join-Path $env:RUNNER_TEMP $name
+          Invoke-WebRequest "https://github.com/Kolosqq/AWG-Connect/releases/download/v1.1.14/$name" -OutFile $previous -TimeoutSec 120
+          if ((Get-FileHash -LiteralPath $previous).Hash -ne 'f94d99ca9ebc9e2b8ba7aa810ff68f99345c1017d8e93f6398d4bac4215c5b29') {
+            throw 'The baseline AWG Connect MSI hash did not match.'
+          }
+          $settings = 'HKCU:\Software\AmneziaVPN.ORG\AmneziaVPN\Conf'
+          New-Item -Path $settings -Force | Out-Null
+          New-ItemProperty -Path $settings -Name appsRouteMode -Value 1 -PropertyType DWord -Force | Out-Null
+          deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory deploy/build -PreviousPackage $previous -ManagedPrevious
+          if ((Get-ItemPropertyValue -Path $settings -Name appsRouteMode) -ne 1) {
+            throw 'Upgrade and rollback did not preserve the app route mode.'
+          }
       - name: Upload MSI candidate
         uses: actions/upload-artifact@v4
         with:
@@ -135,8 +153,7 @@ jobs:
           name: windows-test-results
           path: |
             deploy/build/client/tests/Testing/Temporary/LastTest.log
-            deploy/build/awg-service-install.log
-            deploy/build/awg-service-uninstall.log
+            deploy/build/awg-service-*.log
           retention-days: 7
       - name: Upload portable regression tests
         if: always() && steps.portable-tests.outcome == 'success'

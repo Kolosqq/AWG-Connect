@@ -30,6 +30,7 @@ public:
     static QString systemLogDir();
 #ifdef Q_OS_WIN
     static void windowsAppPolicyError(const QString &stage);
+    static void windowsNetworkAnomaly(const QString &stage, const QString &details);
 #endif
 
     // compat with Mozilla logger

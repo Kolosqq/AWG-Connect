@@ -13,6 +13,7 @@
 #ifdef Q_OS_WIN
     #include <QCoreApplication>
     #include <QElapsedTimer>
+    #include <QHash>
     #include <QMutex>
     #include <windows.h>
 #endif
@@ -137,6 +138,16 @@ QString Logger::serviceLogsFilePath()
 }
 
 #ifdef Q_OS_WIN
+static void reportWindowsEvent(DWORD eventId, const QString &message)
+{
+    if (const HANDLE source = RegisterEventSourceW(nullptr, L"AWG Connect")) {
+        const auto text = message.toStdWString();
+        LPCWSTR strings[] = { text.c_str() };
+        ReportEventW(source, EVENTLOG_WARNING_TYPE, 0, eventId, nullptr, 1, 0, strings, nullptr);
+        DeregisterEventSource(source);
+    }
+}
+
 void Logger::windowsAppPolicyError(const QString &stage)
 {
     static QMutex lock;
@@ -156,12 +167,25 @@ void Logger::windowsAppPolicyError(const QString &stage)
                                  .arg(QCoreApplication::applicationPid())
                                  .arg(stage);
     qWarning().noquote() << message;
-    if (const HANDLE source = RegisterEventSourceW(nullptr, L"AWG Connect")) {
-        const auto text = message.toStdWString();
-        LPCWSTR strings[] = { text.c_str() };
-        ReportEventW(source, EVENTLOG_WARNING_TYPE, 0, 106, nullptr, 1, 0, strings, nullptr);
-        DeregisterEventSource(source);
+    reportWindowsEvent(106, message);
+}
+
+void Logger::windowsNetworkAnomaly(const QString &stage, const QString &details)
+{
+    static QMutex lock;
+    static QHash<QString, QElapsedTimer> lastReports;
+    {
+        QMutexLocker locker(&lock);
+        auto &last = lastReports[stage];
+        if (last.isValid() && last.elapsed() < 30000) {
+            return;
+        }
+        last.start();
     }
+    reportWindowsEvent(107, QStringLiteral("AWG Connect %1, PID %2: %3 (%4)")
+                                   .arg(QStringLiteral(AWG_CONNECT_VERSION))
+                                   .arg(QCoreApplication::applicationPid())
+                                   .arg(stage, details));
 }
 #endif
 
