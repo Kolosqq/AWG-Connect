@@ -15,6 +15,7 @@
 #include "platforms/windows/windowsutils.h"
 #include "windowsdaemon.h"
 #include "windowsuapipipe.h"
+#include "windowsservicewatchdog.h"
 
 constexpr uint32_t WINDOWS_TUNNEL_MONITOR_TIMEOUT_MSEC = 2000;
 
@@ -55,6 +56,7 @@ WindowsTunnelService::~WindowsTunnelService() {
 }
 
 void WindowsTunnelService::stop() {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Stop tunnel service and join its log reader");
   SC_HANDLE service = (SC_HANDLE)m_service;
   if (service) {
     stopAndDeleteTunnelService(service);
@@ -108,6 +110,7 @@ void WindowsTunnelService::timeout() {
 }
 
 bool WindowsTunnelService::start(const QString& configData) {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Start tunnel service through SCM");
   logger.debug() << "Starting the tunnel service";
 
   m_logworker = new WindowsTunnelLogger(WindowsCommons::tunnelLogFile());
@@ -234,6 +237,7 @@ static bool stopAndDeleteTunnelService(SC_HANDLE service) {
 }
 
 QString WindowsTunnelService::uapiCommand(const QString& command) {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Exchange tunnel UAPI request");
   const auto reply = exchangeWindowsUapiCommand(TUNNEL_NAMED_PIPE, command.toLocal8Bit().toStdString(),
                                                 TUNNEL_COMMAND_TIMEOUT_MSEC);
   if (reply.empty()) {

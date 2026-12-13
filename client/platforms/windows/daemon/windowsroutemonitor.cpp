@@ -8,6 +8,7 @@
 
 #include "leakdetector.h"
 #include "logger.h"
+#include "windowsservicewatchdog.h"
 
 namespace {
 Logger logger("WindowsRouteMonitor");
@@ -67,6 +68,7 @@ WindowsRouteMonitor::WindowsRouteMonitor(quint64 luid, QObject* parent)
 }
 
 WindowsRouteMonitor::~WindowsRouteMonitor() {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Unregister route notifications and delete monitored routes");
   MZ_COUNT_DTOR(WindowsRouteMonitor);
   CancelMibChangeNotify2(m_routeHandle);
 
@@ -481,6 +483,7 @@ void WindowsRouteMonitor::setDetaultRouteCapture(bool enable) {
 }
 
 void WindowsRouteMonitor::routeChanged() {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Process Windows route change");
   logger.debug() << "Routes changed";
 
   PMIB_IPFORWARD_TABLE2 table;

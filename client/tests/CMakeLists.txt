@@ -10,7 +10,8 @@ function(amnezia_copy_runtime_dlls)
     foreach(_target ${_targets})
         get_target_property(_type ${_target} TYPE)
         if(_type STREQUAL "EXECUTABLE")
-            if(_target STREQUAL "test_fork_update" OR _target STREQUAL "test_windows_tunnel_pipe")
+            if(_target STREQUAL "test_fork_update" OR _target STREQUAL "test_windows_tunnel_pipe"
+               OR _target STREQUAL "test_windows_service_watchdog")
                 continue()
             endif()
             add_custom_command(TARGET ${_target} POST_BUILD
@@ -92,6 +93,12 @@ if(NOT ANDROID)
         )
         add_test(NAME WindowsTunnelPipeTest COMMAND test_windows_tunnel_pipe)
         set_tests_properties(WindowsTunnelPipeTest PROPERTIES TIMEOUT 15)
+        add_executable(test_windows_service_watchdog
+            testWindowsServiceWatchdog.cpp
+            ../platforms/windows/daemon/windowsservicewatchdog.cpp
+        )
+        add_test(NAME WindowsServiceWatchdogTest COMMAND test_windows_service_watchdog)
+        set_tests_properties(WindowsServiceWatchdogTest PROPERTIES TIMEOUT 15)
     endif()
     add_executable(test_positive_split_tunnel
         testPositiveSplitTunnel.cpp

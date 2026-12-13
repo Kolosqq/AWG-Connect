@@ -187,6 +187,14 @@ void Logger::windowsNetworkAnomaly(const QString &stage, const QString &details)
                                    .arg(QCoreApplication::applicationPid())
                                    .arg(stage, details));
 }
+void Logger::windowsServiceStall(const char *stage, qint64 elapsedMs)
+{
+    reportWindowsEvent(108, QStringLiteral("AWG Connect %1, PID %2: %3 (elapsed_ms=%4)")
+                                   .arg(QStringLiteral(AWG_CONNECT_VERSION))
+                                   .arg(GetCurrentProcessId())
+                                   .arg(QString::fromLatin1(stage))
+                                   .arg(elapsedMs));
+}
 #endif
 
 void Logger::clearLogs(bool isServiceLogger)

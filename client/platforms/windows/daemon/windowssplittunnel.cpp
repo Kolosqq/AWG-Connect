@@ -15,6 +15,7 @@
 #include "platforms/windows/daemon/windowssplittunnel.h"
 #include "platforms/windows/windowsutils.h"
 #include "windowsfirewall.h"
+#include "windowsservicewatchdog.h"
 
 #define PSAPI_VERSION 2
 #include <Windows.h>
@@ -139,6 +140,17 @@ static_assert(sizeof(DriverSublayers) == 32);
 BOOL splitDriverIo(HANDLE driver, DWORD code, void *input, DWORD inputSize, void *output, DWORD outputSize,
                    DWORD *bytesReturned)
 {
+    const char *stage = "Split driver I/O";
+    switch (code) {
+    case IOCTL_INITIALIZE: stage = "Initialize split driver"; break;
+    case IOCTL_REGISTER_PROCESSES: stage = "Register processes with split driver"; break;
+    case IOCTL_REGISTER_IP_ADDRESSES: stage = "Register adapters with split driver"; break;
+    case IOCTL_SET_CONFIGURATION: stage = "Apply split driver rules"; break;
+    case IOCTL_CLEAR_CONFIGURATION: stage = "Clear split driver rules"; break;
+    case IOCTL_GET_STATE: stage = "Query split driver state"; break;
+    case IOCTL_ST_RESET: stage = "Reset split driver"; break;
+    }
+    const WindowsServiceWatchdog::Scope diagnosticStage(stage);
     QElapsedTimer timer;
     timer.start();
     const BOOL ok = DeviceIoControl(driver, code, input, inputSize, output, outputSize, bytesReturned, nullptr);
@@ -434,8 +446,7 @@ WindowsSplitTunnel::DRIVER_STATE WindowsSplitTunnel::getState(HANDLE driverIO) {
   }
   DWORD bytesReturned;
   SIZE_T outBuffer;
-  bool ok = DeviceIoControl(driverIO, IOCTL_GET_STATE, nullptr, 0, &outBuffer,
-                            sizeof(outBuffer), &bytesReturned, nullptr);
+  bool ok = splitDriverIo(driverIO, IOCTL_GET_STATE, nullptr, 0, &outBuffer, sizeof(outBuffer), &bytesReturned);
   if (!ok) {
     WindowsUtils::windowsLog("getState response failure");
     return STATE_UNKNOWN;

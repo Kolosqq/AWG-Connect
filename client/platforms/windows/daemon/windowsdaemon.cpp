@@ -29,6 +29,7 @@
 #include "platforms/windows/daemon/windowsfirewall.h"
 #include "platforms/windows/daemon/windowssplittunnel.h"
 #include "windowsfirewall.h"
+#include "windowsservicewatchdog.h"
 
 #include "core/utils/appSelection.h"
 #include "core/utils/networkUtilities.h"
@@ -46,6 +47,13 @@ WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
   m_wgutils = WireguardUtilsWindows::create(m_firewallManager, this);
   m_dnsutils = new DnsUtilsWindows(this);
   m_splitTunnelManager = WindowsSplitTunnel::create(m_firewallManager);
+  m_handshakeDiagnostic.setSingleShot(true);
+  m_handshakeDiagnostic.setInterval(20000);
+  connect(&m_handshakeDiagnostic, &QTimer::timeout, this, [] {
+      Logger::windowsNetworkAnomaly(QStringLiteral("VPN handshake not reported after setup"),
+                                    QStringLiteral("threshold_ms=20000"));
+  });
+  connect(this, &Daemon::connected, &m_handshakeDiagnostic, &QTimer::stop);
   m_appSelectionTimer.setInterval(APP_SELECTION_INTERVAL_MSEC);
   connect(&m_appSelectionTimer, &QTimer::timeout, this, &WindowsDaemon::refreshAppSelection);
 
@@ -62,6 +70,8 @@ WindowsDaemon::~WindowsDaemon() {
 
 bool WindowsDaemon::activate(const InterfaceConfig &config)
 {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Activate VPN and prepare application policy");
+    m_handshakeDiagnostic.stop();
     m_appSelectionTimer.stop();
     QStringList paths;
     for (const auto &entry : config.m_vpnDisabledApps) {
@@ -76,6 +86,7 @@ bool WindowsDaemon::activate(const InterfaceConfig &config)
     InterfaceConfig resolved = config;
     resolved.m_vpnDisabledApps = selection.executables;
     if (config.m_positiveSplitTunnel) {
+        const WindowsServiceWatchdog::Scope policyStage("Prepare app-scoped Kill Switch policy");
         if ((!m_connections.isEmpty() && !deactivate(false))
             || !KillSwitch::instance()->beginPositiveConnection(paths, config.m_killSwitchEnabled)) {
             emit activationFailure();
@@ -93,6 +104,7 @@ bool WindowsDaemon::activate(const InterfaceConfig &config)
         }
     }
     if (activated) {
+        m_handshakeDiagnostic.start();
         m_appSelection = paths;
         m_splitInterfaceCounters = {};
         m_splitVpnAdapterIndex = resolved.m_positiveSplitTunnel ? WindowsCommons::VPNAdapterIndex() : 0;
@@ -106,6 +118,8 @@ bool WindowsDaemon::activate(const InterfaceConfig &config)
 
 bool WindowsDaemon::deactivate(bool emitSignals)
 {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Deactivate VPN and clear connection state");
+    m_handshakeDiagnostic.stop();
     m_appSelectionTimer.stop();
     if (!KillSwitch::instance()->endPositiveConnection(false)) {
         return false;
@@ -115,6 +129,7 @@ bool WindowsDaemon::deactivate(bool emitSignals)
 
 bool WindowsDaemon::deactivateManually()
 {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Process manual VPN disconnect");
     if (!KillSwitch::instance()->endPositiveConnection(true)) {
         return false;
     }
@@ -123,6 +138,7 @@ bool WindowsDaemon::deactivateManually()
 
 void WindowsDaemon::refreshAppSelection()
 {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Refresh split application selection");
     if (m_connections.isEmpty()) {
         return;
     }
@@ -220,6 +236,7 @@ bool WindowsDaemon::applyAppSelection(const QStringList &executables, InterfaceC
 }
 
 void WindowsDaemon::prepareActivation(const InterfaceConfig& config, int inetAdapterIndex) {
+  const WindowsServiceWatchdog::Scope diagnosticStage("Select direct Internet interface");
   // Before creating the interface we need to check which adapter
   // routes to the server endpoint
   if (inetAdapterIndex == 0) {
@@ -260,6 +277,7 @@ void WindowsDaemon::activateSplitTunnel(const InterfaceConfig& config, int vpnAd
 }
 
 bool WindowsDaemon::run(Op op, const InterfaceConfig& config) {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Apply or remove split tunnel rules");
   if (!m_splitTunnelManager) {
     if (config.m_vpnDisabledApps.length() > 0) {
       // The Client has sent us a list of disabled apps, but we failed

@@ -18,6 +18,7 @@
 #include "leakdetector.h"
 #include "logger.h"
 #include "windowsfirewall.h"
+#include "windowsservicewatchdog.h"
 
 #pragma comment(lib, "iphlpapi.lib")
 
@@ -52,6 +53,7 @@ WireguardUtilsWindows::~WireguardUtilsWindows() {
 }
 
 QList<WireguardUtils::PeerStatus> WireguardUtilsWindows::getPeerStatus() {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Read WireGuard peer status");
   const QString reply = m_tunnel.uapiCommand("get=1");
   if (reply != "errno=0" && !reply.endsWith("\nerrno=0")) {
     return {};
@@ -95,6 +97,7 @@ QList<WireguardUtils::PeerStatus> WireguardUtilsWindows::getPeerStatus() {
 }
 
 bool WireguardUtilsWindows::addInterface(const InterfaceConfig& config) {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Create tunnel interface and WFP policy");
     if (config.m_positiveSplitTunnel) {
         bool ipv4DefaultRoute = false;
         for (const auto &prefix : config.m_allowedIPAddressRanges) {
@@ -191,6 +194,7 @@ bool WireguardUtilsWindows::deleteInterface() {
 }
 
 bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Configure WireGuard peer");
   QByteArray publicKey =
       QByteArray::fromBase64(qPrintable(config.m_serverPublicKey));
   QByteArray pskKey =
@@ -301,6 +305,7 @@ void WireguardUtilsWindows::buildMibForwardRow(const IPAddress& prefix,
 }
 
 bool WireguardUtilsWindows::updateRoutePrefix(const IPAddress& prefix) {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Add VPN route");
     if (m_routeMonitor && (prefix.prefixLength() == 0) && !m_positiveSplitTunnel) {
         // If we are setting up a default route, instruct the route monitor to
         // capture traffic to all non-excluded destinations
@@ -332,6 +337,7 @@ bool WireguardUtilsWindows::updateRoutePrefix(const IPAddress& prefix) {
 }
 
 bool WireguardUtilsWindows::deleteRoutePrefix(const IPAddress& prefix) {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Remove VPN route");
   if (m_routeMonitor && (prefix.prefixLength() == 0)) {
     // Deactivate the route capture feature.
     m_routeMonitor->setDetaultRouteCapture(false);
@@ -355,10 +361,12 @@ bool WireguardUtilsWindows::deleteRoutePrefix(const IPAddress& prefix) {
 }
 
 bool WireguardUtilsWindows::addExclusionRoute(const IPAddress& prefix) {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Add direct route");
   return m_routeMonitor->addExclusionRoute(prefix);
 }
 
 bool WireguardUtilsWindows::deleteExclusionRoute(const IPAddress& prefix) {
+    const WindowsServiceWatchdog::Scope diagnosticStage("Remove direct route");
   return m_routeMonitor->deleteExclusionRoute(prefix);
 }
 

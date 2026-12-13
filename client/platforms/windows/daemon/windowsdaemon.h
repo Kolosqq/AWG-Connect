@@ -54,6 +54,7 @@ class WindowsDaemon final : public Daemon {
   int m_inetAdapterIndex = -1;
   QStringList m_appSelection;
   QTimer m_appSelectionTimer;
+  QTimer m_handshakeDiagnostic;
   QElapsedTimer m_splitSampleClock;
   int m_splitVpnAdapterIndex = 0;
   std::array<std::optional<quint64>, 2> m_splitInterfaceCounters;
