@@ -251,6 +251,9 @@ elseif(APPLE)
 endif()
 
 list(APPEND SOURCES ${CMAKE_CURRENT_LIST_DIR}/main.cpp)
+if(WIN32)
+    list(APPEND SOURCES ${CMAKE_CURRENT_LIST_DIR}/platforms/windows/connectiondiagnostics.cpp)
+endif()
 
 target_link_libraries(${PROJECT} PRIVATE ${LIBS})
 target_compile_definitions(${PROJECT} PRIVATE "MZ_$<UPPER_CASE:${MZ_PLATFORM_NAME}>")

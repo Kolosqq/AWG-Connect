@@ -82,6 +82,15 @@ jobs:
           ctest --test-dir deploy\build\client\tests -C Release
           -R "^(SettingsSignalsTest|UiIpModelAndControllerTest|UiAppSTModelAndControllerTest|UiAllowedDnsModelAndControllerTest|ForkUpdateTest|PositiveSplitTunnelTest|WindowsBuildReadinessTest|WindowsTunnelPipeTest|WindowsServiceWatchdogTest)$"
           --output-on-failure --no-tests=error --timeout 180
+      - name: Verify per-connection TCP statistics on isolated runner
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc client/tests/testGamePath.cpp /Fe:game-path.exe /link iphlpapi.lib ws2_32.lib
+          if ($LASTEXITCODE) { throw 'Game path probe build failed' }
+          $address = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred |
+            Where-Object IPAddress -NotLike '127.*' | Select-Object -First 1 -ExpandProperty IPAddress
+          .\game-path.exe $address
+          if ($LASTEXITCODE) { throw "Game path probe failed at step $LASTEXITCODE" }
       - name: Verify app-scoped Kill Switch on isolated runner
         env:
           AMNEZIA_RUN_WFP_TESTS: '1'
@@ -127,10 +136,10 @@ jobs:
         env:
           AMNEZIA_RUN_WFP_TESTS: '1'
         run: |
-          $name = 'AWG-Connect_1.1.14_windows_x64.msi'
+          $name = 'AWG-Connect_1.1.15_windows_x64.msi'
           $previous = Join-Path $env:RUNNER_TEMP $name
-          Invoke-WebRequest "https://github.com/Kolosqq/AWG-Connect/releases/download/v1.1.14/$name" -OutFile $previous -TimeoutSec 120
-          if ((Get-FileHash -LiteralPath $previous).Hash -ne 'f94d99ca9ebc9e2b8ba7aa810ff68f99345c1017d8e93f6398d4bac4215c5b29') {
+          Invoke-WebRequest "https://github.com/Kolosqq/AWG-Connect/releases/download/v1.1.15/$name" -OutFile $previous -TimeoutSec 120
+          if ((Get-FileHash -LiteralPath $previous).Hash -ne '185d8c2c434d02b6793ea3f83b9a9ed77741b8324f4596141f6970a8d1dd8ccd') {
             throw 'The baseline AWG Connect MSI hash did not match.'
           }
           $settings = 'HKCU:\Software\AmneziaVPN.ORG\AmneziaVPN\Conf'

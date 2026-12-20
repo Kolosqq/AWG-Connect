@@ -17,6 +17,8 @@ void anchorOpenSSL() {
 
 #ifdef Q_OS_WIN
     #include "Windows.h"
+    #include "platforms/windows/connectiondiagnostics.h"
+    #include "platforms/windows/diagnosticworker.h"
 #endif
 
 #if defined(Q_OS_IOS)
@@ -85,6 +87,10 @@ int main(int argc, char *argv[])
     bool doExec = app.parseCommands();
 
     if (doExec) {
+#ifdef Q_OS_WIN
+        DiagnosticWorker diagnostics(ConnectionDiagnostics::sample);
+        diagnostics.start(QThread::LowPriority);
+#endif
         app.init();
 
         qInfo().noquote() << QString("Started %1 version %2 %3").arg(APPLICATION_NAME, APP_VERSION, GIT_COMMIT_HASH);

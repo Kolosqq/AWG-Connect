@@ -2,6 +2,11 @@
 #include "ipc.h"
 #include <QRemoteObjectNode>
 #include <QtNetwork/qlocalsocket.h>
+#ifdef Q_OS_WIN
+    #include "../../platforms/windows/connectiondiagnostics.h"
+    #include <QCoreApplication>
+    #include <QThread>
+#endif
 
 IpcClient::IpcClient(QObject *parent) : QObject(parent)
 {
@@ -13,6 +18,14 @@ IpcClient::IpcClient(QObject *parent) : QObject(parent)
 #endif
     m_node.connectToNode(serviceUrl);
     m_interface.reset(m_node.acquire<IpcInterfaceReplica>());
+#ifdef Q_OS_WIN
+    if (m_interface && QCoreApplication::instance() && QThread::currentThread() == QCoreApplication::instance()->thread()) {
+        ConnectionDiagnostics::replica = int(m_interface->state());
+        connect(m_interface.data(), &QRemoteObjectReplica::stateChanged, this, [](QRemoteObjectReplica::State state) {
+            ConnectionDiagnostics::replica = int(state);
+        });
+    }
+#endif
 }
 
 IpcClient& IpcClient::Instance()

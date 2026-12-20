@@ -3,6 +3,7 @@
 #ifdef Q_OS_WIN
     #include "logger.h"
     #include "platforms/windows/codexPackageFolders.h"
+    #include "platforms/windows/connectiondiagnostics.h"
     #include <QFutureWatcher>
     #include <QUuid>
     #include <QtConcurrent/QtConcurrentRun>
@@ -802,6 +803,9 @@ void VpnConnection::disconnectFromVpn()
 }
 
 void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
+#ifdef Q_OS_WIN
+    ConnectionDiagnostics::state = int(state);
+#endif
     onConnectionStateChanged(state);
 
     if (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting)

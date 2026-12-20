@@ -7,6 +7,9 @@
 
 #ifdef Q_OS_WIN
     #include "platforms/windows/daemon/windowsservicewatchdog.h"
+    #include "platforms/windows/diagnosticworker.h"
+    #include <atomic>
+    #include <memory>
 #endif
 
 class LocalServer;
@@ -24,6 +27,8 @@ protected:
 private:
 #ifdef Q_OS_WIN
     WindowsServiceWatchdog m_watchdog;
+    std::atomic<quint64> m_lastTick { 0 };
+    std::unique_ptr<DiagnosticWorker> m_diagnostics;
 #endif
     LocalServer *m_localServer = nullptr;
 };
