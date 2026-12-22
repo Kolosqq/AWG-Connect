@@ -185,11 +185,9 @@ void UpdateController::checkForUpdates([[maybe_unused]] bool automatic)
 #ifdef Q_OS_WIN
     checkGithubRelease(false, automatic);
 #else
-    auto gatewayController = QSharedPointer<GatewayController>::create(m_appSettingsRepository->getGatewayEndpoint(),
-                                                                       m_appSettingsRepository->isDevGatewayEnv(),
-                                                                       apiDefs::requestTimeoutMsecs,
-                                                                       m_appSettingsRepository->isStrictKillSwitchEnabled(),
-                                                                       m_appSettingsRepository);
+    auto gatewayController = QSharedPointer<GatewayController>::create(
+            m_appSettingsRepository->gatewayEnvironment(), apiDefs::requestTimeoutMsecs,
+            m_appSettingsRepository->isStrictKillSwitchEnabled(), m_appSettingsRepository);
 
     QJsonObject apiPayload = GatewayPayloadBuilder(m_appSettingsRepository).build();
 

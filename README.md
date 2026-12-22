@@ -12,7 +12,7 @@ A Windows fork of AmneziaVPN with positive split tunneling for AmneziaWG and Wir
 
 Turn off site split tunneling and use IPv4 default AllowedIPs (`0.0.0.0/0`). An empty list sends all applications directly.
 
-AWG-Connect is based on AmneziaVPN 5.1.0.6. If you have MSI 1.1.1 or 1.1.2, run the latest MSI once over your current installation to get the updater fix. Starting with MSI 1.1.3, use **Settings → About → Check for updates**. When switching from the old EXE installer, uninstall the old version before installing the MSI. AWG-Connect verifies updates using a detached signature. Windows may display an unknown publisher prompt during manual installation.
+AWG-Connect is based on AmneziaVPN 5.1.1.10. If you have MSI 1.1.1 or 1.1.2, run the latest MSI once over your current installation to get the updater fix. Starting with MSI 1.1.3, use **Settings → About → Check for updates**. When switching from the old EXE installer, uninstall the old version before installing the MSI. AWG-Connect verifies updates using a detached signature. Windows may display an unknown publisher prompt during manual installation.
 
 To return to an earlier release, save its installer from **Settings → About → Previous versions**. Back up your settings, uninstall the current version, then run the saved installer.
 

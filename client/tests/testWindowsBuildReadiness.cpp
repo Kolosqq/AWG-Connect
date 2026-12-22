@@ -20,12 +20,14 @@ class TestWindowsBuildReadiness : public QObject
 private slots:
     void productionGatewayInitializes()
     {
-        const QByteArray key(PROD_AGW_PUBLIC_KEY);
+        const auto key = QByteArray::fromBase64(PROD_AGW_PUBLIC_KEY_B64);
         QCOMPARE(QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex(),
                  QByteArray("8c470f207d071799be894e5562a171da73400268a195a32106e7fd56fe30bc36"));
         QVERIFY(!QByteArray(PROD_S3_ENDPOINT).isEmpty());
         QVERIFY(!QByteArray(FALLBACK_S3_ENDPOINT).isEmpty());
-        GatewayController gateway("https://gateway.invalid", false, 1000, false, nullptr);
+        const amnezia::GatewayEnvironment environment { "https://gateway.invalid", key, PROD_S3_ENDPOINT,
+                                                        FALLBACK_S3_ENDPOINT, false };
+        GatewayController gateway(environment, 1000, false, nullptr);
         QVERIFY(!gateway.m_publicKeyMissing);
         QVERIFY(gateway.m_client != 0);
     }

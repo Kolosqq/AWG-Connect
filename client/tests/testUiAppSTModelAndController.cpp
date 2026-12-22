@@ -16,7 +16,9 @@
 #include <algorithm>
 
 #include "core/models/serverDescription.h"
+#include "core/protocols/qmlRegisterProtocols.h"
 #include "secureQSettings.h"
+#include "ui/utils/mtProxyPublicHostInput.h"
 #include "ui/models/containerProps.h"
 #include "ui/models/installedAppsModel.h"
 #include "ui/utils/pageEnum.h"
@@ -38,6 +40,8 @@ private slots:
     {
         QQuickStyle::setStyle("Basic");
         PageLoader::declareQmlPageEnum();
+        declareQmlProtocolEnum();
+        qmlRegisterType<PublicHostInputValidator>("MtProxyConfig", 1, 0, "PublicHostInputValidator");
         qmlRegisterType<InstalledAppsModel>("InstalledAppsModel", 1, 0, "InstalledAppsModel");
         ContainerProps containerProps;
         qmlRegisterSingletonInstance("ContainerProps", 1, 0, "ContainerProps", &containerProps);
@@ -48,6 +52,19 @@ private slots:
         engine.rootContext()->setContextProperty("windowWidth", 380);
         auto vpnConnection = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
         TestCoreController controller(vpnConnection, m_settings, &engine);
+        const QStringList pages { "PageDevMenu",
+                                  "PageProtocolAwgClientSettings",
+                                  "PageProtocolAwgSettings",
+                                  "PageProtocolWireGuardClientSettings",
+                                  "PageProtocolWireGuardSettings",
+                                  "PageProtocolXraySecuritySettings",
+                                  "PageSettingsServerInfo",
+                                  "PageStart" };
+        for (const auto &page : pages) {
+            QQmlComponent settingsPage(&engine, QUrl::fromLocalFile(qmlDirectory + "/Pages2/" + page + ".qml"));
+            QTRY_VERIFY_WITH_TIMEOUT(settingsPage.status() != QQmlComponent::Loading, 10000);
+            QVERIFY2(settingsPage.isReady(), qPrintable(settingsPage.errorString()));
+        }
         QQmlComponent component(&engine, QUrl::fromLocalFile(qmlDirectory + "/Pages2/PageSettingsAppSplitTunneling.qml"));
         QTRY_VERIFY_WITH_TIMEOUT(component.status() != QQmlComponent::Loading, 10000);
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));

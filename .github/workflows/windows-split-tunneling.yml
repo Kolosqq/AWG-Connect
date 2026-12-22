@@ -74,13 +74,13 @@ jobs:
         run: >-
           cmake --build deploy/build --parallel 4 --target
           AmneziaVPN AmneziaVPN-service awg-update-runner test_fork_update test_positive_split_tunnel test_windows_build_readiness test_windows_tunnel_pipe test_windows_service_watchdog
-          test_settings_signals test_windows_app_policy test_ui_ip_model_and_controller
+          test_settings_signals test_xray_config_model test_config_format_version test_windows_app_policy test_ui_ip_model_and_controller
           test_ui_app_st_model_and_controller test_ui_allowed_dns_model_and_controller
       - name: Run settings and split tunneling regression tests
         shell: cmd
         run: >-
           ctest --test-dir deploy\build\client\tests -C Release
-          -R "^(SettingsSignalsTest|UiIpModelAndControllerTest|UiAppSTModelAndControllerTest|UiAllowedDnsModelAndControllerTest|ForkUpdateTest|PositiveSplitTunnelTest|WindowsBuildReadinessTest|WindowsTunnelPipeTest|WindowsServiceWatchdogTest)$"
+          -R "^(XrayConfigModelTest|ConfigFormatVersionTest|SettingsSignalsTest|UiIpModelAndControllerTest|UiAppSTModelAndControllerTest|UiAllowedDnsModelAndControllerTest|ForkUpdateTest|PositiveSplitTunnelTest|WindowsBuildReadinessTest|WindowsTunnelPipeTest|WindowsServiceWatchdogTest)$"
           --output-on-failure --no-tests=error --timeout 180
       - name: Verify per-connection TCP statistics on isolated runner
         shell: pwsh
@@ -136,10 +136,10 @@ jobs:
         env:
           AMNEZIA_RUN_WFP_TESTS: '1'
         run: |
-          $name = 'AWG-Connect_1.1.15_windows_x64.msi'
+          $name = 'AWG-Connect_1.1.16_windows_x64.msi'
           $previous = Join-Path $env:RUNNER_TEMP $name
-          Invoke-WebRequest "https://github.com/Kolosqq/AWG-Connect/releases/download/v1.1.15/$name" -OutFile $previous -TimeoutSec 120
-          if ((Get-FileHash -LiteralPath $previous).Hash -ne '185d8c2c434d02b6793ea3f83b9a9ed77741b8324f4596141f6970a8d1dd8ccd') {
+          Invoke-WebRequest "https://github.com/Kolosqq/AWG-Connect/releases/download/v1.1.16/$name" -OutFile $previous -TimeoutSec 120
+          if ((Get-FileHash -LiteralPath $previous).Hash -ne '26c5da21da96775dac87a7465cd56a92267a0a9dd8c98c6005a422a3fd039855') {
             throw 'The baseline AWG Connect MSI hash did not match.'
           }
           $settings = 'HKCU:\Software\AmneziaVPN.ORG\AmneziaVPN\Conf'

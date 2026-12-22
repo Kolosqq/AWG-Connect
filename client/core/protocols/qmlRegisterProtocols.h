@@ -11,7 +11,7 @@ namespace amnezia {
 
 using namespace amnezia::ProtocolEnumNS;
 
-void declareQmlProtocolEnum() {
+inline void declareQmlProtocolEnum() {
     qmlRegisterUncreatableMetaObject(
         ProtocolEnumNS::staticMetaObject,
         "ProtocolEnum",
