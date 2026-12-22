@@ -45,6 +45,8 @@ private slots:
         qmlRegisterType<InstalledAppsModel>("InstalledAppsModel", 1, 0, "InstalledAppsModel");
         ContainerProps containerProps;
         qmlRegisterSingletonInstance("ContainerProps", 1, 0, "ContainerProps", &containerProps);
+        qmlRegisterSingletonType(QUrl("qrc:/ui/qml/Filters/ContainersModelFilters.qml"), "ContainersModelFilters", 1, 0,
+                                 "ContainersModelFilters");
         QQmlApplicationEngine engine;
         const QString qmlDirectory = qEnvironmentVariable("AMNEZIA_TEST_QML_DIR", QStringLiteral(AMNEZIA_TEST_QML_DIR));
         engine.addImportPath(qmlDirectory + "/Modules");
