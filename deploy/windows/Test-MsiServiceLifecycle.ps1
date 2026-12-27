@@ -184,10 +184,10 @@ try {
         Copy-Item -LiteralPath "$env:SystemRoot\System32\ping.exe" -Destination $fixture
         $game = Start-Process -FilePath $fixture -ArgumentList '-n','20','127.0.0.1' -PassThru -WindowStyle Hidden
         try {
-            $key = 'HKLM:\SOFTWARE\AWGConnectGameUdpV1'
+            $key = 'HKEY_LOCAL_MACHINE\SOFTWARE\AWGConnectGameUdpV1'
             for ($i = 0; $i -lt 12; $i++) {
                 Start-Sleep -Seconds 1
-                $sample = Get-ItemPropertyValue -LiteralPath $key -Name Sample -ErrorAction SilentlyContinue
+                $sample = [Microsoft.Win32.Registry]::GetValue($key, 'Sample', $null)
                 if ($sample) { break }
             }
             if (!$sample -or [BitConverter]::ToUInt32($sample, 8) -ne 0) {
@@ -197,7 +197,7 @@ try {
             if (!$game.HasExited) { $game.Kill() }
         }
         Start-Sleep -Seconds 5
-        if (Get-ItemPropertyValue -LiteralPath $key -Name Sample -ErrorAction SilentlyContinue) {
+        if ($null -ne [Microsoft.Win32.Registry]::GetValue($key, 'Sample', $null)) {
             throw 'Game diagnostics did not stop after game exit.'
         }
     }
