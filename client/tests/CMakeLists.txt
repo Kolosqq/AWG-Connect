@@ -11,7 +11,7 @@ function(amnezia_copy_runtime_dlls)
         get_target_property(_type ${_target} TYPE)
         if(_type STREQUAL "EXECUTABLE")
             if(_target STREQUAL "test_fork_update" OR _target STREQUAL "test_windows_tunnel_pipe"
-               OR _target STREQUAL "test_windows_service_watchdog")
+               OR _target STREQUAL "test_windows_service_watchdog" OR _target STREQUAL "test_split_driver_request")
                 continue()
             endif()
             add_custom_command(TARGET ${_target} POST_BUILD
@@ -99,6 +99,12 @@ if(NOT ANDROID)
         )
         add_test(NAME WindowsServiceWatchdogTest COMMAND test_windows_service_watchdog)
         set_tests_properties(WindowsServiceWatchdogTest PROPERTIES TIMEOUT 15)
+        add_executable(test_split_driver_request
+            testSplitDriverRequest.cpp
+            ../platforms/windows/daemon/splitdriverrequest.cpp
+        )
+        add_test(NAME SplitDriverRequestTest COMMAND test_split_driver_request)
+        set_tests_properties(SplitDriverRequestTest PROPERTIES TIMEOUT 15)
     endif()
     add_executable(test_positive_split_tunnel
         testPositiveSplitTunnel.cpp

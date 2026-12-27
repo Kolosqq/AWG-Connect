@@ -71,6 +71,10 @@ WindowsDaemon::~WindowsDaemon() {
 bool WindowsDaemon::activate(const InterfaceConfig &config)
 {
     const WindowsServiceWatchdog::Scope diagnosticStage("Activate VPN and prepare application policy");
+    if (m_splitTunnelManager && !m_splitTunnelManager->ensureReady()) {
+        emit backendFailure(DaemonError::ERROR_SPLIT_TUNNEL_START_FAILURE);
+        return false;
+    }
     m_handshakeDiagnostic.stop();
     m_appSelectionTimer.stop();
     QStringList paths;
@@ -225,7 +229,9 @@ bool WindowsDaemon::applyAppSelection(const QStringList &executables, InterfaceC
         return false;
     }
     if (executables.isEmpty()) {
-        m_splitTunnelManager->stop();
+        if (!m_splitTunnelManager->stop()) {
+            return false;
+        }
     } else if ((!m_splitTunnelManager->isRunning()
                 && !m_splitTunnelManager->start(m_inetAdapterIndex, 0, config.m_positiveSplitTunnel))
                || !m_splitTunnelManager->excludeApps(executables, true) || !m_splitTunnelManager->isRunning()) {
@@ -271,8 +277,8 @@ void WindowsDaemon::activateSplitTunnel(const InterfaceConfig& config, int vpnAd
           logger.error() << "Split tunnel did not reach running state";
           emit backendFailure(DaemonError::ERROR_SPLIT_TUNNEL_START_FAILURE);
       }
-  } else {
-      m_splitTunnelManager->stop();
+  } else if (!m_splitTunnelManager->stop()) {
+      emit backendFailure(DaemonError::ERROR_SPLIT_TUNNEL_START_FAILURE);
   }
 }
 
@@ -313,8 +319,10 @@ bool WindowsDaemon::run(Op op, const InterfaceConfig& config) {
     }
     return true;
   }
-  m_splitTunnelManager->stop();
-
+  if (!m_splitTunnelManager->stop()) {
+    emit backendFailure(DaemonError::ERROR_SPLIT_TUNNEL_START_FAILURE);
+    return false;
+  }
   return true;
 }
 

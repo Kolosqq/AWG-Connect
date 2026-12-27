@@ -138,7 +138,7 @@ struct DriverSublayers
 static_assert(sizeof(DriverSublayers) == 32);
 
 BOOL splitDriverIo(HANDLE driver, DWORD code, void *input, DWORD inputSize, void *output, DWORD outputSize,
-                   DWORD *bytesReturned)
+                   DWORD *bytesReturned, SplitDriverRequest *rules = nullptr)
 {
     const char *stage = "Split driver I/O";
     switch (code) {
@@ -153,9 +153,17 @@ BOOL splitDriverIo(HANDLE driver, DWORD code, void *input, DWORD inputSize, void
     const WindowsServiceWatchdog::Scope diagnosticStage(stage);
     QElapsedTimer timer;
     timer.start();
-    const BOOL ok = DeviceIoControl(driver, code, input, inputSize, output, outputSize, bytesReturned, nullptr);
-    const DWORD error = ok ? ERROR_SUCCESS : GetLastError();
+    DWORD error = ERROR_SUCCESS;
+    if (rules) {
+        error = rules->submit(driver, code, input, inputSize, std::chrono::seconds(6));
+    } else if (!DeviceIoControl(driver, code, input, inputSize, output, outputSize, bytesReturned, nullptr)) {
+        error = GetLastError();
+    }
+    const BOOL ok = error == ERROR_SUCCESS;
     const qint64 elapsed = timer.elapsed();
+    if (error == ERROR_TIMEOUT) {
+        Logger::windowsServiceStall(stage, elapsed);
+    }
     if (elapsed >= 500 || !ok) {
         Logger::windowsNetworkAnomaly(QStringLiteral("Split driver operation %1").arg((code >> 2) & 0xfff),
                                       QStringLiteral("elapsed_ms=%1 win32=%2").arg(elapsed).arg(error));
@@ -322,7 +330,7 @@ bool WindowsSplitTunnel::initDriver(HANDLE driverIO) {
   return true;
 }
 
-WindowsSplitTunnel::WindowsSplitTunnel(HANDLE driverIO) : m_driver(driverIO) {
+WindowsSplitTunnel::WindowsSplitTunnel(HANDLE driverIO) : m_driver(driverIO), m_rules(IOCTL_CLEAR_CONFIGURATION) {
   logger.debug() << "Connected to the Driver";
 
   Q_ASSERT(getState() == STATE_INITIALIZED);
@@ -330,7 +338,9 @@ WindowsSplitTunnel::WindowsSplitTunnel(HANDLE driverIO) : m_driver(driverIO) {
 
 WindowsSplitTunnel::~WindowsSplitTunnel() {
   CloseHandle(m_driver);
-  uninstallDriver();
+  if (m_rules.ready()) {
+    uninstallDriver();
+  }
 }
 
 bool WindowsSplitTunnel::excludeApps(const QStringList &appPaths, bool requireAll)
@@ -348,9 +358,9 @@ bool WindowsSplitTunnel::excludeApps(const QStringList &appPaths, bool requireAl
         return false;
     }
 
-    DWORD bytesReturned;
+    m_mayHaveRules = true;
     auto ok = splitDriverIo(m_driver, IOCTL_SET_CONFIGURATION, config.data(), DWORD(config.size()), nullptr, 0,
-                            &bytesReturned);
+                            nullptr, &m_rules);
     if (!ok) {
         auto err = GetLastError();
         WindowsUtils::windowsLog("Set Config Failed:");
@@ -363,6 +373,9 @@ bool WindowsSplitTunnel::excludeApps(const QStringList &appPaths, bool requireAl
 
 bool WindowsSplitTunnel::start(int inetAdapterIndex, int vpnAdapterIndex, bool positive)
 {
+    if (!ensureReady()) {
+        return false;
+    }
     // To Start we need to send 2 things:
     // Network info (what is vpn what is network)
     logger.debug() << "Starting SplitTunnel";
@@ -406,7 +419,7 @@ bool WindowsSplitTunnel::start(int inetAdapterIndex, int vpnAdapterIndex, bool p
         return false;
     }
     auto ok = splitDriverIo(m_driver, IOCTL_REGISTER_IP_ADDRESSES, config.data(), DWORD(config.size()), nullptr, 0,
-                            &bytesReturned);
+                            nullptr, &m_rules);
     if (!ok) {
         logger.error() << "Failed to set Network Config. Error:" << GetLastError();
         return false;
@@ -415,15 +428,21 @@ bool WindowsSplitTunnel::start(int inetAdapterIndex, int vpnAdapterIndex, bool p
     return true;
 }
 
-void WindowsSplitTunnel::stop() {
-  DWORD bytesReturned;
-  auto ok = splitDriverIo(m_driver, IOCTL_CLEAR_CONFIGURATION, nullptr, 0,
-                          nullptr, 0, &bytesReturned);
-  if (!ok) {
-    logger.error() << "Stopping Split tunnel not successfull";
-    return;
-  }
-  logger.debug() << "Stopping Split tunnel successfull";
+bool WindowsSplitTunnel::ensureReady()
+{
+    return m_rules.ready() || stop();
+}
+
+bool WindowsSplitTunnel::stop()
+{
+    if (!m_mayHaveRules && m_rules.ready()) {
+        return true;
+    }
+    if (!splitDriverIo(m_driver, IOCTL_CLEAR_CONFIGURATION, nullptr, 0, nullptr, 0, nullptr, &m_rules)) {
+        return false;
+    }
+    m_mayHaveRules = false;
+    return true;
 }
 
 bool WindowsSplitTunnel::resetDriver(HANDLE driverIO) {
@@ -458,7 +477,7 @@ WindowsSplitTunnel::DRIVER_STATE WindowsSplitTunnel::getState(HANDLE driverIO) {
   return static_cast<WindowsSplitTunnel::DRIVER_STATE>(outBuffer);
 }
 WindowsSplitTunnel::DRIVER_STATE WindowsSplitTunnel::getState() {
-  return getState(m_driver);
+  return m_rules.ready() ? getState(m_driver) : STATE_UNKNOWN;
 }
 
 std::vector<uint8_t> WindowsSplitTunnel::generateAppConfiguration(const QStringList &appPaths, bool requireAll)

@@ -18,6 +18,7 @@
 #include <ioapiset.h>
 #include <tlhelp32.h>
 #include <windows.h>
+#include "splitdriverrequest.h"
 
 class WindowsFirewall;
 
@@ -51,7 +52,8 @@ class WindowsSplitTunnel final {
   // Fetches and Pushed needed info to move to engaged mode
   bool start(int inetAdapterIndex, int vpnAdapterIndex = 0, bool positive = false);
   // Deletes Rules and puts the driver into passive mode
-  void stop();
+  bool stop();
+  bool ensureReady();
 
   // Returns true if the split-tunnel driver is now up and running.
   bool isRunning();
@@ -79,6 +81,8 @@ class WindowsSplitTunnel final {
   static bool resetDriver(HANDLE driverIO);
 
   HANDLE m_driver = INVALID_HANDLE_VALUE;
+  SplitDriverRequest m_rules;
+  bool m_mayHaveRules = false;
   DRIVER_STATE getState();
   QString stateString();
 

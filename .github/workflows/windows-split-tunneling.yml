@@ -74,13 +74,13 @@ jobs:
         run: >-
           cmake --build deploy/build --parallel 4 --target
           AmneziaVPN AmneziaVPN-service awg-update-runner test_fork_update test_positive_split_tunnel test_windows_build_readiness test_windows_tunnel_pipe test_windows_service_watchdog
-          test_settings_signals test_xray_config_model test_config_format_version test_windows_app_policy test_ui_ip_model_and_controller
+          test_split_driver_request test_settings_signals test_xray_config_model test_config_format_version test_windows_app_policy test_ui_ip_model_and_controller
           test_ui_app_st_model_and_controller test_ui_allowed_dns_model_and_controller
       - name: Run settings and split tunneling regression tests
         shell: cmd
         run: >-
           ctest --test-dir deploy\build\client\tests -C Release
-          -R "^(XrayConfigModelTest|ConfigFormatVersionTest|SettingsSignalsTest|UiIpModelAndControllerTest|UiAppSTModelAndControllerTest|UiAllowedDnsModelAndControllerTest|ForkUpdateTest|PositiveSplitTunnelTest|WindowsBuildReadinessTest|WindowsTunnelPipeTest|WindowsServiceWatchdogTest)$"
+          -R "^(SplitDriverRequestTest|XrayConfigModelTest|ConfigFormatVersionTest|SettingsSignalsTest|UiIpModelAndControllerTest|UiAppSTModelAndControllerTest|UiAllowedDnsModelAndControllerTest|ForkUpdateTest|PositiveSplitTunnelTest|WindowsBuildReadinessTest|WindowsTunnelPipeTest|WindowsServiceWatchdogTest)$"
           --output-on-failure --no-tests=error --timeout 180
       - name: Verify per-connection TCP statistics on isolated runner
         shell: pwsh
@@ -136,18 +136,25 @@ jobs:
         env:
           AMNEZIA_RUN_WFP_TESTS: '1'
         run: |
-          $name = 'AWG-Connect_1.1.16_windows_x64.msi'
-          $previous = Join-Path $env:RUNNER_TEMP $name
-          Invoke-WebRequest "https://github.com/Kolosqq/AWG-Connect/releases/download/v1.1.16/$name" -OutFile $previous -TimeoutSec 120
-          if ((Get-FileHash -LiteralPath $previous).Hash -ne '26c5da21da96775dac87a7465cd56a92267a0a9dd8c98c6005a422a3fd039855') {
-            throw 'The baseline AWG Connect MSI hash did not match.'
+          $baselines = [ordered]@{
+            '1.1.16' = '26c5da21da96775dac87a7465cd56a92267a0a9dd8c98c6005a422a3fd039855'
+            '1.1.17' = '74e0cdfea3886ed200bfdd00706e8aac8832b94df6faa2c651b05115b216fb82'
           }
           $settings = 'HKCU:\Software\AmneziaVPN.ORG\AmneziaVPN\Conf'
           New-Item -Path $settings -Force | Out-Null
           New-ItemProperty -Path $settings -Name appsRouteMode -Value 1 -PropertyType DWord -Force | Out-Null
-          deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory deploy/build -PreviousPackage $previous -ManagedPrevious
-          if ((Get-ItemPropertyValue -Path $settings -Name appsRouteMode) -ne 1) {
-            throw 'Upgrade and rollback did not preserve the app route mode.'
+          foreach ($version in $baselines.Keys) {
+            Write-Output "Testing upgrade and rollback from $version"
+            $name = "AWG-Connect_${version}_windows_x64.msi"
+            $previous = Join-Path $env:RUNNER_TEMP $name
+            Invoke-WebRequest "https://github.com/Kolosqq/AWG-Connect/releases/download/v$version/$name" -OutFile $previous -TimeoutSec 120
+            if ((Get-FileHash -LiteralPath $previous).Hash -ne $baselines[$version]) {
+              throw 'The baseline AWG Connect MSI hash did not match.'
+            }
+            deploy/windows/Test-MsiServiceLifecycle.ps1 -BuildDirectory deploy/build -PreviousPackage $previous -ManagedPrevious
+            if ((Get-ItemPropertyValue -Path $settings -Name appsRouteMode) -ne 1) {
+              throw 'Upgrade and rollback did not preserve the app route mode.'
+            }
           }
       - name: Upload MSI candidate
         uses: actions/upload-artifact@v4

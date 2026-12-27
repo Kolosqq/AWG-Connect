@@ -94,7 +94,7 @@ function Get-TestTunnelProcess {
     return $process
 }
 
-function Start-ManagedTestTunnel([switch]$Positive) {
+function Start-ManagedTestTunnel([switch]$Positive, [switch]$Disconnect) {
     # Use fixture keys and a benchmark-network route on the isolated runner.
     $configuration = @{
         type = 'activate'
@@ -126,6 +126,17 @@ function Start-ManagedTestTunnel([switch]$Positive) {
             $status = $reader.ReadLineAsync().WaitAsync($waitTimeout).GetAwaiter().GetResult() | ConvertFrom-Json
             if ($status.type -ne 'status' -or !$status.connected -or $status.serverIpv4Gateway -ne '198.18.0.1') {
                 throw 'The installed service did not configure and read back the test peer.'
+            }
+            if ($Disconnect) {
+                $commands = '{"type":"deactivate","manual":true}' + "`n" + '{"type":"status"}' + "`n"
+                $bytes = [Text.Encoding]::UTF8.GetBytes($commands)
+                $socket.WriteAsync($bytes, 0, $bytes.Length).WaitAsync($waitTimeout).GetAwaiter().GetResult()
+                $reply = $reader.ReadLineAsync().WaitAsync($waitTimeout).GetAwaiter().GetResult() | ConvertFrom-Json
+                $status = $reader.ReadLineAsync().WaitAsync($waitTimeout).GetAwaiter().GetResult() | ConvertFrom-Json
+                if ($reply.type -ne 'disconnected' -or $status.type -ne 'status' -or $status.connected) {
+                    throw 'Manual disconnect did not release the test tunnel.'
+                }
+                return
             }
         } finally {
             $reader.Dispose()
@@ -179,6 +190,7 @@ try {
         (Get-AuthenticodeSignature -LiteralPath $driverPath).Status -ne 'Valid') {
         throw 'The installed driver is not the signed Mullvad 1.3.1.0 payload.'
     }
+    Start-ManagedTestTunnel -Positive -Disconnect
     Start-ManagedTestTunnel -Positive
     $service = Get-Service -Name $serviceName
     Stop-Service -InputObject $service
