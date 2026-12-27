@@ -14,6 +14,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  game-statistics:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Verify game TCP and UDP statistics on isolated runner
+        shell: pwsh
+        run: |
+          cl.exe /nologo /std:c++17 /EHsc client/tests/testGamePath.cpp /Fe:game-path.exe /link iphlpapi.lib ws2_32.lib advapi32.lib
+          if ($LASTEXITCODE) { throw 'Game path probe build failed' }
+          $address = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred |
+            Where-Object IPAddress -NotLike '127.*' | Select-Object -First 1 -ExpandProperty IPAddress
+          .\game-path.exe $address
+          if ($LASTEXITCODE) { throw "Game path probe failed at step $LASTEXITCODE" }
   build-and-test:
     runs-on: windows-2022
     timeout-minutes: 90
@@ -82,15 +97,6 @@ jobs:
           ctest --test-dir deploy\build\client\tests -C Release
           -R "^(SplitDriverRequestTest|XrayConfigModelTest|ConfigFormatVersionTest|SettingsSignalsTest|UiIpModelAndControllerTest|UiAppSTModelAndControllerTest|UiAllowedDnsModelAndControllerTest|ForkUpdateTest|PositiveSplitTunnelTest|WindowsBuildReadinessTest|WindowsTunnelPipeTest|WindowsServiceWatchdogTest)$"
           --output-on-failure --no-tests=error --timeout 180
-      - name: Verify per-connection TCP statistics on isolated runner
-        shell: pwsh
-        run: |
-          cl.exe /nologo /std:c++17 /EHsc client/tests/testGamePath.cpp /Fe:game-path.exe /link iphlpapi.lib ws2_32.lib
-          if ($LASTEXITCODE) { throw 'Game path probe build failed' }
-          $address = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred |
-            Where-Object IPAddress -NotLike '127.*' | Select-Object -First 1 -ExpandProperty IPAddress
-          .\game-path.exe $address
-          if ($LASTEXITCODE) { throw "Game path probe failed at step $LASTEXITCODE" }
       - name: Verify app-scoped Kill Switch on isolated runner
         env:
           AMNEZIA_RUN_WFP_TESTS: '1'
@@ -138,6 +144,7 @@ jobs:
         run: |
           $baselines = [ordered]@{
             '1.1.16' = '26c5da21da96775dac87a7465cd56a92267a0a9dd8c98c6005a422a3fd039855'
+            '1.1.18' = '4ffda4fa50b503bffad0081ed93b70a1401adc5dbbb5878c085363f24a8d5458'
             '1.1.17' = '74e0cdfea3886ed200bfdd00706e8aac8832b94df6faa2c651b05115b216fb82'
           }
           $settings = 'HKCU:\Software\AmneziaVPN.ORG\AmneziaVPN\Conf'

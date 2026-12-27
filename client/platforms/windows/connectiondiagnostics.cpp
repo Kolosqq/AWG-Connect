@@ -1,5 +1,5 @@
 // clang-format off
-#include "gamepath.h"
+#include "gameudp.h"
 #include <icmpapi.h>
 // clang-format on
 #include "connectiondiagnostics.h"
@@ -88,6 +88,31 @@ namespace
         FreeMibTable(table);
     }
 
+    void gameUdp(QTextStream &out, qint64 now)
+    {
+        GamePath::UdpReport report;
+        const auto status = GamePath::readUdp(report);
+        out << " gameUdp=" << status;
+        if (status == ERROR_SUCCESS) {
+            out << ',' << report.tick << ',' << report.lost;
+            for (const auto &d : { report.received, report.sent }) {
+                const qint64 last = qint64(d.lastMs) - 11644473600000LL;
+                out << ',' << d.packets << ',' << d.bytes << ',' << (d.lastMs ? qMax<qint64>(0, now - last) : -1) << ','
+                    << d.maxGapMs;
+            }
+        }
+        for (const auto family : { AF_INET, AF_INET6 }) {
+            MIB_UDPSTATS stats { };
+            out << (family == AF_INET ? " udp4=" : " udp6=");
+            const auto result = GetUdpStatisticsEx(&stats, family);
+            if (result == NO_ERROR)
+                out << stats.dwInDatagrams << ',' << stats.dwOutDatagrams << ',' << stats.dwInErrors << ','
+                    << stats.dwNoPorts;
+            else
+                out << "error-" << result;
+        }
+    }
+
     void appendRecord(const QDateTime &now, const QByteArray &record)
     {
         const auto root = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
@@ -142,6 +167,7 @@ int ConnectionDiagnostics::sample()
     }
     network(out, !games.empty());
     if (!games.empty()) {
+        gameUdp(out, now.toMSecsSinceEpoch());
         const GamePath::Snapshot snapshot(games, false);
         out << " wow=" << games.size() << ',' << snapshot.ipv4 << ',' << snapshot.ipv6;
         MIB_UNICASTIPADDRESS_TABLE *addresses = nullptr;
@@ -166,6 +192,9 @@ int ConnectionDiagnostics::sample()
                 out << ',' << p.CountRtt << ',' << p.SampleRtt << ',' << p.SmoothedRtt << ',' << p.MaxRtt << ','
                     << p.PktsRetrans << ',' << p.Timeouts << ',' << p.DupAcksIn << ',' << p.CurRto;
             }
+            out << " transfer=" << s.localPort << ',' << s.dataStatus << ',' << int(s.dataEnabled);
+            if (s.dataEnabled)
+                out << ',' << s.data.DataBytesIn << ',' << s.data.DataBytesOut << ',' << s.data.ThruBytesAcked;
         }
         if (addresses)
             FreeMibTable(addresses);

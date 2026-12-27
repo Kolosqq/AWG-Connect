@@ -179,6 +179,28 @@ try {
     }
     Test-TunnelProcessExit
     Wait-ForService
+    if (!$PreviousPackage) {
+        $fixture = Join-Path $env:RUNNER_TEMP 'Wow.exe'
+        Copy-Item -LiteralPath "$env:SystemRoot\System32\ping.exe" -Destination $fixture
+        $game = Start-Process -FilePath $fixture -ArgumentList '-n','20','127.0.0.1' -PassThru -WindowStyle Hidden
+        try {
+            $key = 'HKLM:\SOFTWARE\AWGConnectGameUdpV1'
+            for ($i = 0; $i -lt 12; $i++) {
+                Start-Sleep -Seconds 1
+                $sample = Get-ItemPropertyValue -LiteralPath $key -Name Sample -ErrorAction SilentlyContinue
+                if ($sample) { break }
+            }
+            if (!$sample -or [BitConverter]::ToUInt32($sample, 8) -ne 0) {
+                throw 'Installed service did not start game diagnostics.'
+            }
+        } finally {
+            if (!$game.HasExited) { $game.Kill() }
+        }
+        Start-Sleep -Seconds 5
+        if (Get-ItemPropertyValue -LiteralPath $key -Name Sample -ErrorAction SilentlyContinue) {
+            throw 'Game diagnostics did not stop after game exit.'
+        }
+    }
     if ($PreviousPackage) {
         $processId = (Get-CimInstance Win32_Service -Filter "Name='$serviceName'").ProcessId
         if (!$previousProcessId -or !$processId -or $previousProcessId -eq $processId) {

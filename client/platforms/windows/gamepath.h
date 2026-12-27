@@ -37,6 +37,9 @@ namespace GamePath
         bool enabled;
         TCP_ESTATS_PATH_ROD_v0 stats;
         SOCKADDR_INET local;
+        DWORD dataStatus;
+        bool dataEnabled;
+        TCP_ESTATS_DATA_ROD_v0 data;
     };
 
     template<class Table, class ReadTable, class GetStats, class SetStats>
@@ -78,7 +81,9 @@ namespace GamePath
             }
             row.dwLocalPort = source.dwLocalPort;
             row.dwRemotePort = source.dwRemotePort;
-            Sample sample { ntohs(static_cast<u_short>(row.dwLocalPort)), ntohs(static_cast<u_short>(row.dwRemotePort)) };
+            Sample sample { };
+            sample.localPort = ntohs(static_cast<u_short>(row.dwLocalPort));
+            sample.remotePort = ntohs(static_cast<u_short>(row.dwRemotePort));
             if constexpr (ipv4) {
                 sample.local.Ipv4.sin_family = AF_INET;
                 sample.local.Ipv4.sin_addr.s_addr = row.dwLocalAddr;
@@ -94,6 +99,15 @@ namespace GamePath
             if (enable && sample.status == NO_ERROR && !sample.enabled) {
                 options.EnableCollection = TRUE;
                 sample.status = setStats(&row, TcpConnectionEstatsPath, rw, 0, sizeof(options), 0);
+            }
+            TCP_ESTATS_DATA_RW_v0 transfer { };
+            auto dataRw = reinterpret_cast<PUCHAR>(&transfer);
+            sample.dataStatus = getStats(&row, TcpConnectionEstatsData, dataRw, 0, sizeof(transfer), nullptr, 0, 0,
+                                         reinterpret_cast<PUCHAR>(&sample.data), 0, sizeof(sample.data));
+            sample.dataEnabled = sample.dataStatus == NO_ERROR && transfer.EnableCollection;
+            if (enable && sample.dataStatus == NO_ERROR && !sample.dataEnabled) {
+                transfer.EnableCollection = TRUE;
+                sample.dataStatus = setStats(&row, TcpConnectionEstatsData, dataRw, 0, sizeof(transfer), 0);
             }
             samples.push_back(sample);
         }
