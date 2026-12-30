@@ -2,17 +2,24 @@ name: Windows WFP policy check
 
 on:
   workflow_dispatch:
+    inputs:
+      alternate_image:
+        description: Use Windows Server 2025 with the MSVC 2022 toolset
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   folder-policy:
-    runs-on: windows-2022
+    runs-on: ${{ inputs.alternate_image && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          toolset: ${{ inputs.alternate_image && '14.44' || '' }}
       - name: Build isolated policy probe
         shell: cmd
         run: cl /nologo /std:c++20 /EHsc /MT /DUNICODE /D_UNICODE deploy\windows\test-folder-wfp.cpp client\platforms\windows\daemon\appfirewall.cpp /Fe:wfp-probe.exe /link fwpuclnt.lib ws2_32.lib rpcrt4.lib iphlpapi.lib

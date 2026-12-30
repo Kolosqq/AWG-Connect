@@ -5,21 +5,28 @@ on:
     branches: [feature/awg-split-tunneling]
     paths-ignore: ['docs/**', '**/*.md', 'deploy/windows/test-folder-wfp.cpp', '.github/workflows/windows-wfp-policy.yml']
   workflow_dispatch:
+    inputs:
+      alternate_image:
+        description: Use Windows Server 2025 with the MSVC 2022 toolset
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-split-${{ github.ref }}
+  group: windows-split-${{ github.ref }}${{ inputs.alternate_image && '-2025' || '' }}
   cancel-in-progress: true
 
 jobs:
   game-statistics:
-    runs-on: windows-2022
+    runs-on: ${{ inputs.alternate_image && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          toolset: ${{ inputs.alternate_image && '14.44' || '' }}
       - name: Verify game TCP and UDP statistics on isolated runner
         shell: pwsh
         run: |
@@ -30,7 +37,7 @@ jobs:
           .\game-path.exe $address
           if ($LASTEXITCODE) { throw "Game path probe failed at step $LASTEXITCODE" }
   build-and-test:
-    runs-on: windows-2022
+    runs-on: ${{ inputs.alternate_image && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: 90
     env:
       QT_VERSION: 6.10.1
@@ -62,6 +69,7 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+          toolset: ${{ inputs.alternate_image && '14.44' || '' }}
       - name: Install Conan
         run: python -m pip install conan==2.28.0
       - name: Restore native dependencies
