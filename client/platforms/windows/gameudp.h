@@ -4,7 +4,7 @@
 
 namespace GamePath
 {
-    inline constexpr wchar_t udpKey[] = L"SOFTWARE\\AWGConnectGameUdpV1";
+    inline constexpr wchar_t udpKey[] = L"SOFTWARE\\AWGConnectGameUdpV2";
 
     struct Direction
     {
@@ -12,9 +12,23 @@ namespace GamePath
         ULONGLONG bytes = 0;
         ULONGLONG lastMs = 0;
         ULONGLONG maxGapMs = 0;
+        DWORD interfaceIndex = 0;
+        DWORD changes = 0;
+        DWORD large = 0;
+        DWORD exact1404 = 0;
+        DWORD maxSize = 0;
+        DWORD gaps = 0;
 
-        void add(ULONGLONG ms, DWORD size)
+        void add(ULONGLONG ms, DWORD size, DWORD index)
         {
+            if (packets && interfaceIndex != index)
+                ++changes;
+            interfaceIndex = index;
+            large += size >= 1376;
+            exact1404 += size == 1404;
+            maxSize = (std::max)(maxSize, size);
+            if (lastMs && ms > lastMs + 1000)
+                ++gaps;
             ++packets;
             bytes += size;
             if (lastMs && ms > lastMs)
@@ -30,6 +44,15 @@ namespace GamePath
         DWORD lost = 0;
         Direction received;
         Direction sent;
+        DWORD dropStatus = ERROR_NOT_READY;
+        DWORD transportDrops = 0;
+        DWORD transportReason = 0;
+        DWORD networkDrops = 0;
+        DWORD networkReason = 0;
+        DWORD networkInterface = 0;
+        DWORD systemDrops = 0;
+        DWORD pathStatus = ERROR_NOT_READY;
+        DWORD pathMtu = 0;
     };
 
     inline DWORD readUdp(UdpReport &report)

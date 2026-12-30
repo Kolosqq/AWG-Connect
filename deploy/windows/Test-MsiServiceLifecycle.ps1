@@ -184,7 +184,7 @@ try {
         Copy-Item -LiteralPath "$env:SystemRoot\System32\ping.exe" -Destination $fixture
         $game = Start-Process -FilePath $fixture -ArgumentList '-n','20','127.0.0.1' -PassThru -WindowStyle Hidden
         try {
-            $key = 'HKEY_LOCAL_MACHINE\SOFTWARE\AWGConnectGameUdpV1'
+            $key = 'HKEY_LOCAL_MACHINE\SOFTWARE\AWGConnectGameUdpV2'
             for ($i = 0; $i -lt 12; $i++) {
                 Start-Sleep -Seconds 1
                 $sample = [Microsoft.Win32.Registry]::GetValue($key, 'Sample', $null)

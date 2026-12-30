@@ -1,7 +1,7 @@
 #pragma once
 
 // clang-format off
-#include "gameudp.h"
+#include "gameudpdrop.h"
 #include <evntprov.h>
 #include <evntrace.h>
 #include <evntcons.h>
@@ -15,10 +15,15 @@ namespace GamePath
 {
     inline constexpr GUID networkProvider { 0x7dd42a49, 0x5329, 0x4832, { 0x8d, 0xfd, 0x43, 0xd9, 0x79, 0x15, 0x3a, 0x88 } };
 
-    inline void countUdp(UdpReport &report, const std::vector<DWORD> &games, const EVENT_RECORD &event)
+    inline void countUdp(UdpReport &report, const std::vector<DWORD> &games, const EVENT_RECORD &event, UdpPaths &paths)
     {
         const auto &header = event.EventHeader;
         const auto id = header.EventDescriptor.Id;
+        if (header.ProviderId == dropProvider) {
+            paths.drop(report, id, header.EventDescriptor.Version, static_cast<const BYTE *>(event.UserData),
+                       event.UserDataLength, header.TimeStamp.QuadPart / 10000);
+            return;
+        }
         if (header.ProviderId != networkProvider || header.EventDescriptor.Version != 0
             || (id != 42 && id != 43 && id != 58 && id != 59))
             return;
@@ -26,7 +31,7 @@ namespace GamePath
         // Kernel-Network UDP v0 uses the payload PID, not the thread that delivered the event.
         const auto *data = static_cast<const BYTE *>(event.UserData);
         const unsigned width = id < 58 ? 4 : 16;
-        if (!data || event.UserDataLength < 8 + 2 * width)
+        if (!data || event.UserDataLength < 12 + 2 * width)
             return;
         DWORD pid, size;
         std::memcpy(&pid, data, 4);
@@ -38,7 +43,8 @@ namespace GamePath
         }
         std::memcpy(&size, data + 4, 4);
         auto &direction = (id == 43 || id == 59) ? report.received : report.sent;
-        direction.add(header.TimeStamp.QuadPart / 10000, size);
+        const auto ms = header.TimeStamp.QuadPart / 10000;
+        direction.add(ms, size, paths.observe(data + 8, width, id == 43 || id == 59, ms));
     }
 
     class UdpTrace
@@ -61,6 +67,7 @@ namespace GamePath
             }
             if (games != m_games) {
                 stop();
+                m_paths = { };
                 m_games = games;
                 m_retry = 0;
                 m_report = { };
@@ -70,6 +77,9 @@ namespace GamePath
             const auto now = GetTickCount64();
             if (!m_session && now >= m_retry) {
                 m_report = { };
+                m_paths = { };
+                m_paths.refresh(now);
+                m_nextCheck = now + 1500;
                 m_report.status = start();
                 if (m_report.status != ERROR_SUCCESS) {
                     closeSession();
@@ -91,10 +101,21 @@ namespace GamePath
                 m_report.lost = query.info.EventsLost + query.info.RealTimeBuffersLost;
             }
             UdpReport copy;
+            UdpPaths snapshot;
+            const bool inspect = m_session && now >= m_nextCheck;
             {
                 std::lock_guard lock(m_mutex);
+                if (m_session)
+                    m_paths.refresh(now);
                 copy = m_report;
+                if (inspect)
+                    snapshot.recent = m_paths.recent;
+                m_report.received.maxSize = m_report.sent.maxSize = 0;
                 m_report.received.maxGapMs = m_report.sent.maxGapMs = 0;
+            }
+            if (inspect) {
+                snapshot.checkPath(copy);
+                m_nextCheck = now + 15000;
             }
             copy.tick = now;
             // A single volatile value passes aggregates from LocalSystem to the unprivileged client.
@@ -136,7 +157,7 @@ namespace GamePath
                 return;
             }
             std::lock_guard lock(self.m_mutex);
-            countUdp(self.m_report, self.m_games, *record);
+            countUdp(self.m_report, self.m_games, *record, self.m_paths);
         }
 
         DWORD start()
@@ -182,6 +203,12 @@ namespace GamePath
                                     0x30, 0, 1000, &options);
             if (result != ERROR_SUCCESS)
                 return result;
+            filter.count = 2;
+            filter.ids[0] = 1214;
+            filter.ids[1] = 1215;
+            descriptor.Size = 8;
+            m_report.dropStatus = EnableTraceEx2(session, &dropProvider, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+                                                 TRACE_LEVEL_VERBOSE, 1ULL << 40, 0, 1000, &options);
             m_busy = m_ended = false;
             m_events = 0;
             try {
@@ -223,6 +250,7 @@ namespace GamePath
         std::vector<DWORD> m_games;
         bool m_first = true;
         UdpReport m_report;
+        UdpPaths m_paths;
         HKEY m_key = nullptr;
         TRACEHANDLE m_session = 0;
         TRACEHANDLE m_reader = INVALID_PROCESSTRACE_HANDLE;
@@ -232,5 +260,6 @@ namespace GamePath
         LONGLONG m_second = 0;
         DWORD m_events = 0;
         ULONGLONG m_retry = 0;
+        ULONGLONG m_nextCheck = 0;
     };
 }

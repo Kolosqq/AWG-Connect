@@ -100,8 +100,21 @@ namespace
                 out << ',' << d.packets << ',' << d.bytes << ',' << (d.lastMs ? qMax<qint64>(0, now - last) : -1) << ','
                     << d.maxGapMs;
             }
+            out << " udpPath=";
+            for (const auto &d : { report.received, report.sent })
+                out << d.interfaceIndex << ',' << d.changes << ',' << d.large << ',' << d.exact1404 << ',' << d.maxSize
+                    << ',' << d.gaps << ',';
+            out << report.dropStatus << ',' << report.transportDrops << ',' << report.transportReason << ','
+                << report.networkDrops << ',' << report.networkReason << ',' << report.networkInterface << ','
+                << report.systemDrops;
+            if (report.pathStatus != ERROR_NOT_READY)
+                out << " udpMtu=" << report.pathStatus << ',' << report.pathMtu;
         }
         for (const auto family : { AF_INET, AF_INET6 }) {
+            MIB_IPSTATS ip { };
+            if (GetIpStatisticsEx(&ip, family) == NO_ERROR)
+                out << (family == AF_INET ? " frag4=" : " frag6=") << ip.dwFragFails << ',' << ip.dwReasmFails << ','
+                    << ip.dwReasmReqds << ',' << ip.dwReasmOks << ',' << ip.dwFragOks;
             MIB_UDPSTATS stats { };
             out << (family == AF_INET ? " udp4=" : " udp6=");
             const auto result = GetUdpStatisticsEx(&stats, family);
